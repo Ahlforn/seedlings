@@ -144,7 +144,11 @@ test('a note left at the pond is seen by whoever stands there', () => {
 })
 test('an empty note is refused', () => {
   const r = act(createWorld(1), PIP_ID, { action: 'leave_note', params: { text: '  ' } })
-  expect(r).toMatchObject({ success: false, message: 'You have nothing to write.' })
+  expect(r).toMatchObject({ success: false, message: 'Nothing was written: the note had no words. Put them in "text".' })
+})
+test('an empty speech is refused as missing words, not as a failing voice', () => {
+  const r = act(createWorld(1), PIP_ID, { action: 'speak', params: { to: 'anyone' } })
+  expect(r).toMatchObject({ success: false, message: 'Nothing was said: there were no words. Put them in "text".' })
 })
 test('notes beyond forty push out the oldest', () => {
   const w = createWorld(1)

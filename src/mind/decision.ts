@@ -46,12 +46,13 @@ export function readDecision(text: string): Decision | null {
   const moves: Act[] = []
   for (const item of answer.do) {
     if (!isRecord(item) || typeof item.action !== 'string' || item.action.trim() === '') continue
+    // Models often write settings beside "action" instead of inside "params"; read both, params winning.
+    const beside = Object.entries(item).filter(([key]) => key !== 'action' && key !== 'params')
+    const nested = isRecord(item.params) ? Object.entries(item.params) : []
     const params: Record<string, string> = {}
-    if (isRecord(item.params)) {
-      for (const [key, value] of Object.entries(item.params)) {
-        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') params[key] = String(value)
-        else if (Array.isArray(value)) params[key] = value.join(', ')
-      }
+    for (const [key, value] of [...beside, ...nested]) {
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') params[key] = String(value)
+      else if (Array.isArray(value)) params[key] = value.join(', ')
     }
     moves.push({ action: item.action.trim(), params })
     if (moves.length === MAX_MOVES) break

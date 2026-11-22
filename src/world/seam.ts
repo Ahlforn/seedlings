@@ -528,7 +528,7 @@ const MOVES: MoveDef[] = [
     offer: (world, c) => ({ ok: true, params: { to: ['anyone', ...withinHearing(world, c).map((other) => other.name)] } }),
     perform(world, c, params) {
       const text = cleanText(params.text ?? '', SPEECH_MAX)
-      if (text === '') return { ok: false, reason: 'You open your mouth but have nothing to say.' }
+      if (text === '') return { ok: false, reason: 'Nothing was said: there were no words. Put them in "text".' }
       const hearers = withinHearing(world, c)
       const to = params.to === undefined || same(params.to, 'anyone') ? null : find(hearers, params.to)!
       c.said = text
@@ -559,7 +559,7 @@ const MOVES: MoveDef[] = [
     offer: () => ({ ok: true, params: {} }),
     perform(world, c, params) {
       const text = cleanText(params.text ?? '', NOTE_MAX)
-      if (text === '') return { ok: false, reason: 'You have nothing to write.' }
+      if (text === '') return { ok: false, reason: 'Nothing was written: the note had no words. Put them in "text".' }
       const place = things(world, c).find((t) => distance(t.at, c.at) <= 1)?.name ?? 'the open ground'
       world.notes.push({ id: `n${world.nextId++}`, at: { x: c.at.x, y: c.at.y }, place, by: c.name, text, minute: world.minutes })
       if (world.notes.length > NOTES_MAX) world.notes.splice(0, world.notes.length - NOTES_MAX)

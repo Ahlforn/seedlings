@@ -12,3 +12,16 @@ test('fences, prose, extra moves and odd values are tolerated', () => {
 test.each(['', 'I think I will eat.', '{"do":[]}', '{"do":"eat"}', '[1,2]'])('unreadable: %s', (t) => {
   expect(readDecision(t)).toBeNull()
 })
+test('settings written beside the action are read as its params', () => {
+  // The shape glm-5.3-flash often sends; dropping these left every speech empty.
+  const d = readDecision('{"do":[{"action":"speak","to":"Pip","text":"Warm the oven slow."},{"action":"move_to","target":"The Berry Bench"},{"action":"wait","target":null}]}')
+  expect(d!.moves).toEqual([
+    { action: 'speak', params: { to: 'Pip', text: 'Warm the oven slow.' } },
+    { action: 'move_to', params: { target: 'The Berry Bench' } },
+    { action: 'wait', params: {} },
+  ])
+})
+test('params win over a setting of the same name beside the action', () => {
+  const d = readDecision('{"do":[{"action":"speak","to":"anyone","params":{"to":"Pip"},"text":"Hello"}]}')
+  expect(d!.moves[0]).toEqual({ action: 'speak', params: { to: 'Pip', text: 'Hello' } })
+})
