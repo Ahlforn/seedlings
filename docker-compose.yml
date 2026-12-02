@@ -4,7 +4,8 @@
 #   docker compose up -d --build
 #   docker compose logs -f
 #
-# The page is published on 127.0.0.1 only: put your web server (with HTTPS) in front of it.
+# The page is published on 127.0.0.1 only; Traefik serves it with HTTPS on https://seedlings.ahlforn.net
+# over the shared public network.
 
 services:
   seedlings:
@@ -20,7 +21,15 @@ services:
     ports:
       - "127.0.0.1:${SEEDLINGS_HOST_PORT:-8787}:8787"
     volumes:
-      - ./data:/app/data
+      - ../data/seedlings:/app/data
+    networks:
+      - public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.seedlings.rule=Host(`seedlings.ahlforn.net`)"
+      - "traefik.http.routers.seedlings.entrypoints=websecure"
+      - "traefik.http.routers.seedlings.tls.certresolver=letsencrypt"
+      - "traefik.http.services.seedlings.loadbalancer.server.port=8787"
     # Runs as this host user, so ./data can belong to you. Defaults to 1000, the image's own user.
     user: "${SEEDLINGS_UID:-1000}:${SEEDLINGS_GID:-1000}"
     # A small init forwards the stop signal, so the town saves the world before it exits.
@@ -39,3 +48,7 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+networks:
+  public:
+    external: true

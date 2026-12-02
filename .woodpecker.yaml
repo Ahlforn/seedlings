@@ -1,0 +1,36 @@
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+
+concurrency: 1
+
+# Full history: the deploy step fetches the commit from this clone.
+clone:
+  - name: git
+    image: woodpeckerci/plugin-git
+    settings:
+      partial: false
+      depth: 0
+
+steps:
+  - name: check
+    image: node:24-bookworm
+    commands:
+      - npm ci
+      - npm run typecheck
+      - npm test
+      - npm run build:web
+
+  # Needs the repository to be Trusted in Woodpecker (host volumes).
+  - name: deploy
+    image: docker:29-cli
+    commands:
+      - sh /deploy.sh /home/hiromi/docker/seedlings
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /home/hiromi/docker/woodpecker/deploy.sh:/deploy.sh:ro
+      - /home/hiromi/docker/seedlings:/home/hiromi/docker/seedlings
+    when:
+      - event: push
+        branch: main
