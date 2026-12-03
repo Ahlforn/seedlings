@@ -20,8 +20,8 @@ export type FacilityContext = { world: World; c: Character; building: Building; 
 
 export type FacilityOutcome =
   | { ok: true; message: string; minutes: number; moodDelta: number; label: string; event: string; leaves?: Left[] }
-  /** quiet: not the character's doing, so no mood penalty and no event */
-  | { ok: false; reason: string; quiet?: boolean }
+  /** A failure is private unless it says otherwise: moodDelta and event are for a try that cost something. */
+  | { ok: false; reason: string; moodDelta?: number; event?: string }
 
 export type FacilityMove = {
   /** spec.tier is the smallest tier allowed */

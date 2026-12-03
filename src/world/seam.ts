@@ -9,15 +9,15 @@ import type { Act, Building, Character, MemoryKind, Purpose, Tile, Urgency, Worl
 import { clockOf } from './clock.ts'
 import { FACILITIES, facilityOf } from '../facilities/index.ts'
 import type { Facility, FacilityMove, FacilityServices } from '../facilities/contract.ts'
-import { same } from '../shared/names.ts'
+import { resolveName, same } from '../shared/names.ts'
 import { HEARD_MAX, NOTES_MAX, RESERVED_NAMES, distance, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
 import { candidateSites } from './sites.ts'
 import { addEvent, character, clamp, random, urgency } from './world.ts'
 
 export type { Act } from '../shared/types.ts'
 
-/** optional: may be left out of an act; the move then uses its own default */
-export type ParamSpec = { values?: string[]; hint?: string; role?: 'words'; optional?: boolean }
+/** optional: may be left out of an act; the move then uses its own default. open: choices are shown but not checked; the move resolves the value itself. */
+export type ParamSpec = { values?: string[]; hint?: string; role?: 'words'; optional?: boolean; open?: true }
 export type MoveSpec = {
   name: string
   label: string
@@ -82,7 +82,6 @@ export type ActResult = {
 const WALK_MINUTES_PER_TILE = 3
 const WANDER_REACH = 5
 const MAX_SITES_UNFINISHED = 2
-const REFUSAL_MOOD = -0.05
 export const RAIN_WORDS = ['dry', 'a thin rain', 'raining hard', 'a storm']
 const RECENT_EVENTS = 8
 const NAME_MAX = 30
@@ -707,35 +706,35 @@ export function observe(world: World, characterId: string): Observation {
 
 const NOTHING_LEFT = { heardBy: [], addressed: null, leaves: [], created: null }
 
-function refuse(world: World, c: Character, message: string, label: string): ActResult {
-  c.body.mood = clamp(c.body.mood + REFUSAL_MOOD, -1, 1)
-  addEvent(world, `${c.name} tried ${label} and it did not work`)
-  return { success: false, message, moodDelta: REFUSAL_MOOD, minutes: 0, label, ...NOTHING_LEFT }
-}
-
-/** Not the character's doing: no mood penalty and nothing in the town's events. */
-function quietly(message: string, label: string): ActResult {
+/** One quiet refusal for every reason: nothing was done, so there is no mood penalty and no event. */
+function refuse(message: string, label: string): ActResult {
   return { success: false, message, moodDelta: 0, minutes: 0, label, ...NOTHING_LEFT }
 }
 
-/** The checks every move goes through: awake, free, allowed here, and given choices that are on offer. */
-function check(world: World, c: Character, spec: MoveSpec | undefined, offer: Offer | undefined, params: Record<string, string>, label: string): ActResult | null {
-  if (c.asleep) return refuse(world, c, 'You are asleep.', label)
-  if (world.minutes < c.busyUntil) return refuse(world, c, `You are still busy ${c.doing}.`, label)
-  if (!spec || !offer) return refuse(world, c, "That is not something you can do here.", label)
-  if (!offer.ok) return refuse(world, c, `You cannot do that right now: ${offer.reason}.`, label)
+/** The checks every move goes through: awake, free, allowed here, and given choices that are on offer. Returns the refusal, or the params with names made canonical. */
+function check(world: World, c: Character, spec: MoveSpec | undefined, offer: Offer | undefined, params: Record<string, string>, label: string): ActResult | { params: Record<string, string> } {
+  if (c.asleep) return refuse('You are asleep.', label)
+  if (world.minutes < c.busyUntil) return refuse(`You are still busy ${c.doing}.`, label)
+  if (!spec || !offer) return refuse("That is not something you can do here.", label)
+  if (!offer.ok) return refuse(`You cannot do that right now: ${offer.reason}.`, label)
+  const resolved = { ...params }
   for (const [key, choices] of Object.entries(offer.params)) {
+    if (spec.params[key]?.open) continue
     const given = params[key]
     if (given === undefined && spec.params[key]?.optional) continue
-    if (given === undefined || !choices.some((choice) => same(choice, String(given)))) {
-      const shown = given === undefined ? 'nothing' : `"${cleanText(String(given), 40)}"`
-      // Naming a building that is shut or broken gets told so, rather than a list it is missing from.
-      const shut = given === undefined ? undefined : world.buildings.find((b) => finished(b) && !inUse(b) && same(b.name, String(given)))
-      if (shut) return refuse(world, c, `${shut.name} is ${shut.closed ? 'closed' : 'broken'}.`, label)
-      return refuse(world, c, `For ${key} you gave ${shown}. Choose one of: ${choices.join(', ') || 'nothing is available'}.`, label)
+    const found = given === undefined ? null : resolveName(String(given), choices)
+    if (found?.ok) {
+      resolved[key] = found.name
+      continue
     }
+    if (found && found.matches.length > 1) return refuse(`"${cleanText(String(given), 40)}" could be ${found.matches.join(' or ')}. Say which.`, label)
+    const shown = given === undefined ? 'nothing' : `"${cleanText(String(given), 40)}"`
+    // Naming a building that is shut or broken gets told so, rather than a list it is missing from.
+    const shut = given === undefined ? undefined : world.buildings.find((b) => finished(b) && !inUse(b) && same(b.name, String(given)))
+    if (shut) return refuse(`${shut.name} is ${shut.closed ? 'closed' : 'broken'}.`, label)
+    return refuse(`For ${key} you gave ${shown}. Choose one of: ${choices.join(', ') || 'nothing is available'}.`, label)
   }
-  return null
+  return { params: resolved }
 }
 
 function apply(world: World, c: Character, done: Done): ActResult {
@@ -759,11 +758,19 @@ export function act(world: World, characterId: string, move: Act): ActResult {
   const def = MOVES.find((m) => m.spec.name === action)
   const allowed = def && tierAllows(c, def) ? def : undefined
   const label = labelOf(def?.spec, action)
-  const refused = check(world, c, allowed?.spec, allowed?.offer(world, c), params, label)
-  if (refused) return refused
-  const outcome = allowed!.perform(world, c, params)
-  if (!outcome.ok) return refuse(world, c, outcome.reason, outcome.label ?? label)
+  const checked = check(world, c, allowed?.spec, allowed?.offer(world, c), params, label)
+  if ('success' in checked) return checked
+  const outcome = allowed!.perform(world, c, checked.params)
+  if (!outcome.ok) return refuse(outcome.reason, outcome.label ?? label)
   return apply(world, c, outcome.done)
+}
+
+/** A facility move that did not work out: private unless it says it cost something, as a café finding nothing does. */
+function failed(world: World, c: Character, outcome: { reason: string; moodDelta?: number; event?: string }, label: string): ActResult {
+  const moodDelta = outcome.moodDelta ?? 0
+  c.body.mood = clamp(c.body.mood + moodDelta, -1, 1)
+  if (outcome.event) addEvent(world, outcome.event)
+  return { ...refuse(outcome.reason, label), moodDelta }
 }
 
 /**
@@ -779,16 +786,16 @@ export async function actAny(world: World, characterId: string, move: Act, servi
   const offer = facilitiesHere(world, c).offers.get(action)
   const spec = offer?.ok ? offer.here.move.spec : FACILITIES.flatMap((f) => f.moves).find((m) => m.spec.name === action)?.spec
   const label = labelOf(spec, action)
-  const refused = check(world, c, offer ? spec : undefined, offer?.ok ? { ok: true, params: offer.params } : offer, params, label)
-  if (refused) return refused
+  const checked = check(world, c, offer ? spec : undefined, offer?.ok ? { ok: true, params: offer.params } : offer, params, label)
+  if ('success' in checked) return checked
   const { facility, building, move: facilityMove } = (offer as Extract<FacilityOffer, { ok: true }>).here
   let outcome
   try {
-    outcome = await facilityMove.perform({ world, c, building, services }, params)
+    outcome = await facilityMove.perform({ world, c, building, services }, checked.params)
   } catch (error) {
     console.error(`[seedlings] ${facility.kind} failed at ${action}:`, error instanceof Error ? error.message : error)
-    return quietly('Something went wrong there. It might work later.', label)
+    return refuse('Something went wrong there. It might work later.', label)
   }
-  if (!outcome.ok) return outcome.quiet ? quietly(outcome.reason, label) : refuse(world, c, outcome.reason, label)
+  if (!outcome.ok) return failed(world, c, outcome, label)
   return apply(world, c, { ...outcome, leaves: outcome.leaves ?? [] })
 }

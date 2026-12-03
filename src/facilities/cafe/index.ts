@@ -44,7 +44,7 @@ function finding(ctx: FacilityContext, found: Read, message: string): FacilityOu
   }
 }
 
-const unreachable: FacilityOutcome = { ok: false, reason: "The café can't reach anything right now.", quiet: true }
+const unreachable: FacilityOutcome = { ok: false, reason: "The café can't reach anything right now." }
 
 export const CAFE: Facility = {
   kind: 'cafe',
@@ -65,7 +65,9 @@ export const CAFE: Facility = {
         if (topic === '') return { ok: false, reason: 'You need something to look up.' }
         const { read: found, failed } = await read(ctx, 'topic', topic, () => lookUp(ctx.services.fetchJson, topic))
         if (failed) return unreachable
-        if (!found) return { ok: false, reason: `You look for ${topic} but find nothing about it.` }
+        if (!found) {
+          return { ok: false, reason: `You look for ${topic} but find nothing about it.`, moodDelta: -0.05, event: `${ctx.c.name} looked for ${topic} and found nothing` }
+        }
         return finding(ctx, found, `You read about ${found.title}: ${found.text}`)
       },
     },

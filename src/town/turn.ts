@@ -97,7 +97,7 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
   const observation = observe(world, characterId)
   const recalled = recall(store.memories(characterId), observation, mind.memoriesRecalled)
   const system = systemPrompt(manifest(c.tier), observation, sheetFor(c))
-  const user = whatISee(observation, recalled, store.beliefs(characterId), store.openMindItems(characterId).slice(0, mind.mindShown))
+  const user = whatISee(observation, recalled, store.beliefs(characterId).filter((belief) => !belief.key.endsWith(':wrong')), store.openMindItems(characterId).slice(0, mind.mindShown))
 
   // Written before asking: if the database cannot be written, the model is never called,
   // so no request can go unrecorded.

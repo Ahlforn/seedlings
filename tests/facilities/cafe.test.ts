@@ -5,6 +5,7 @@ import { candidateSites } from '../../src/world/sites.ts'
 import { countUse } from '../../src/facilities/contract.ts'
 import { openStore } from '../../src/store/store.ts'
 import { addInhabitant } from '../world/helpers.ts'
+import { beliefFor } from '../../src/mind/memory.ts'
 import { stub } from './stub.ts'
 
 const MOTH = { 'search/page?q=moths': { pages: [{ key: 'Moth' }] }, 'page/summary/Moth': { title: 'Moth', extract: 'Moths are insects related to butterflies. They fly at night.' },
@@ -29,6 +30,19 @@ test('a lookup that finds nothing is a miss, recorded with who asked and what fo
   const r = await actAny(w, mo.id, { action: 'look_up', params: { topic: 'glowing snails' } }, services)
   expect(r).toMatchObject({ success: false, message: 'You look for glowing snails but find nothing about it.' })
   expect(store.recentMisses(5)[0]).toMatchObject({ characterId: mo.id, words: 'glowing snails', outcome: 'missing', kind: 'topic' })
+})
+test('finding nothing is something that happened: a small dip and an event, and no belief', async () => {
+  const { w, mo, services } = setup(); const mood = mo.body.mood
+  const r = await actAny(w, mo.id, { action: 'look_up', params: { topic: 'glowing' } }, services)
+  expect(r).toMatchObject({ success: false, moodDelta: -0.05, message: 'You look for glowing but find nothing about it.' })
+  expect(mo.body.mood).toBeCloseTo(mood - 0.05)
+  expect(w.events.at(-1)!.text).toBe('Mo looked for glowing and found nothing')
+  expect(beliefFor(r)).toBeNull()
+})
+test('an unreachable café is a private refusal', async () => {
+  const { w, mo, services } = setup({ 'search/page': new Error('timeout') }); const eventsBefore = w.events.length
+  const r = await actAny(w, mo.id, { action: 'look_up', params: { topic: 'moths' } }, services)
+  expect(r).toMatchObject({ success: false, moodDelta: 0 }); expect(w.events).toHaveLength(eventsBefore)
 })
 test('an empty topic is not recorded', async () => {
   const { w, mo, store, services } = setup()

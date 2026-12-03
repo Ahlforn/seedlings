@@ -33,10 +33,10 @@ export function recall(memories: Memory[], o: Observation, n: number): Memory[] 
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-/** A belief is learned from how a move turned out. Nothing is learned from an unremarkable result. */
+/** A belief is learned from how a move turned out. Nothing is learned from a refusal or an unremarkable result. */
 export function beliefFor(result: ActResult): { key: string; text: string } | null {
   const label = capital(result.label)
-  if (!result.success) return { key: `${result.label}:wrong`, text: `${label} keeps going wrong.` }
+  if (!result.success) return null
   if (result.moodDelta >= MOOD_THRESHOLD) return { key: `${result.label}:lifts`, text: `${label} lifts me.` }
   if (result.moodDelta <= -MOOD_THRESHOLD) return { key: `${result.label}:winds`, text: `${label} winds me up.` }
   return null

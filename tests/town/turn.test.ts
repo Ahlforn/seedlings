@@ -44,7 +44,12 @@ test('a move that is not on offer is refused, recorded, and does not crash', asy
   const out = await runTurn(d, PIP_ID)
   expect(out.results[0].success).toBe(false)
   expect(d.store.getTurn(out.turnId)).not.toBeNull()
-  expect(d.store.beliefs(PIP_ID)[0].text).toContain('keeps going wrong')
+  expect(d.store.beliefs(PIP_ID)).toEqual([])
+})
+test('saved beliefs that something keeps going wrong are not shown', async () => {
+  const d = deps(['{"do":[{"action":"wait","params":{}}]}']); d.store.bumpBelief(PIP_ID, 'saying something out loud:wrong', 'Saying something out loud keeps going wrong.')
+  await runTurn(d, PIP_ID)
+  expect(d.model.requests[0].user).not.toContain('keeps going wrong')
 })
 test('a model failure records nothing and spends nothing', async () => {
   const d = deps([new ModelError('down')])

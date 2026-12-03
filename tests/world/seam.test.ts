@@ -1,5 +1,7 @@
 import { createWorld, character, advance, PIP_ID } from '../../src/world/world.ts'
+import type { Act } from '../../src/shared/types.ts'
 import { manifest, observe, act } from '../../src/world/seam.ts'
+import { addInhabitant, home } from './helpers.ts'
 
 const names = (o: ReturnType<typeof observe>) => o.available.map(a => a.name)
 const firstSite = (w: ReturnType<typeof createWorld>) =>
@@ -77,7 +79,7 @@ test.each([
 ])('a move that is not on offer is refused in words: %j', (move) => {
   const w = createWorld(1); const before = JSON.stringify(w.buildings)
   const r = act(w, PIP_ID, move)
-  expect(r.success).toBe(false); expect(r.moodDelta).toBe(-0.05)
+  expect(r.success).toBe(false); expect(r.moodDelta).toBe(0)
   expect(r.message.length).toBeGreaterThan(5)
   expect(JSON.stringify(w.buildings)).toBe(before)
 })
@@ -111,7 +113,6 @@ test('a place named without its "the" is still understood', () => {
 })
 
 // ---- Stage 2: people, hearing, notes ----
-import { addInhabitant } from './helpers.ts'
 
 test('speaking to someone is heard by everyone near and remembered by each', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID)
@@ -198,7 +199,6 @@ test('every result says who heard it and what it leaves behind', () => {
 })
 
 // ---- Stage 3: homes for the homeless ----
-import { home } from './helpers.ts'
 test('Pip can offer a homeless inhabitant a home', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID)
   const burrow = home(w, 'Burrow'); const bram = addInhabitant(w, 'Bram', pip.at)
@@ -213,4 +213,30 @@ test('Pip can offer a homeless inhabitant a home', () => {
   expect(w.events.at(-1)!.text).toBe('Pip offered Bram a home at Burrow')
   expect(observe(w, PIP_ID).cannot).toContain('offer_home: nobody near needs a home')
   expect(observe(w, bram.id).available.map((m) => m.name)).not.toContain('offer_home')
+})
+
+test('a refused move costs no mood, is no event, and says what would work', () => {
+  const w = createWorld(1); const before = { mood: character(w, PIP_ID).body.mood, events: w.events.length }
+  const moves: Act[] = [{ action: 'fly', params: {} }, { action: 'look_at', params: { target: 'the moon' } }, { action: 'start_building', params: { site: 'nowhere', purpose: 'home' } }]
+  for (const move of moves) {
+    const r = act(w, PIP_ID, move)
+    expect(r).toMatchObject({ success: false, moodDelta: 0, minutes: 0 }); expect(r.message.length).toBeGreaterThan(10)
+  }
+  expect(character(w, PIP_ID).body.mood).toBe(before.mood); expect(w.events).toHaveLength(before.events)
+  expect(act(w, PIP_ID, { action: 'look_at', params: { target: 'the moon' } }).message).toContain('the pond')
+})
+test('a closed building says so, privately', () => {
+  const w = createWorld(1); home(w, 'Snug', { closed: true }); character(w, PIP_ID).body.tiredness = 0.9
+  const events = w.events.length
+  expect(act(w, PIP_ID, { action: 'sleep', params: { target: 'Snug' } }).message).toBe('Snug is closed.')
+  expect(w.events).toHaveLength(events)
+})
+test('a move finds someone by part of their name', () => {
+  const w = createWorld(1); addInhabitant(w, 'Old Wren', { x: 3, y: 3 })
+  expect(act(w, PIP_ID, { action: 'move_to', params: { target: 'Wren.' } }).message).toBe('You walk to Old Wren.')
+})
+test('a part that fits two places is asked about, not guessed', () => {
+  const w = createWorld(1); addInhabitant(w, 'Old Wren', { x: 3, y: 3 }); addInhabitant(w, 'Young Wren', { x: 4, y: 4 })
+  const r = act(w, PIP_ID, { action: 'move_to', params: { target: 'Wren' } })
+  expect(r.success).toBe(false); expect(r.message).toBe('"Wren" could be Old Wren or Young Wren. Say which.')
 })
