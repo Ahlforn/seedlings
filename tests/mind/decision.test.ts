@@ -25,3 +25,10 @@ test('params win over a setting of the same name beside the action', () => {
   const d = readDecision('{"do":[{"action":"speak","to":"anyone","params":{"to":"Pip"},"text":"Hello"}]}')
   expect(d!.moves[0]).toEqual({ action: 'speak', params: { to: 'Pip', text: 'Hello' } })
 })
+test('a thought of 290 characters survives whole and one of 350 is cut to 300 at most', () => {
+  const say = (n: number) => 'ab cd '.repeat(n).trim().slice(0, n)
+  const d = (n: number) => readDecision(JSON.stringify({ consider: say(n), because: say(n), do: [{ action: 'wait' }], remember: { text: say(n), kind: 'fact' } }))!
+  expect(d(290).consider).toBe(say(290)); expect(d(290).because).toBe(say(290)); expect(d(290).remember!.text).toBe(say(290))
+  expect(d(350).consider.length).toBeLessThanOrEqual(300); expect(d(350).because.length).toBeLessThanOrEqual(300); expect(d(350).remember!.text.length).toBeLessThanOrEqual(300)
+  expect(d(350).consider.length).toBeGreaterThan(250)
+})

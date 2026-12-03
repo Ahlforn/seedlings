@@ -1,6 +1,6 @@
 import { createWorld, character, advance, PIP_ID } from '../../src/world/world.ts'
 import type { Act } from '../../src/shared/types.ts'
-import { manifest, observe, act } from '../../src/world/seam.ts'
+import { manifest, observe, act, placeOf } from '../../src/world/seam.ts'
 import { addInhabitant, home } from './helpers.ts'
 
 const names = (o: ReturnType<typeof observe>) => o.available.map(a => a.name)
@@ -127,11 +127,40 @@ test('speaking to someone is heard by everyone near and remembered by each', () 
   expect(observe(w, fen.id).heard).toEqual(['Pip said: "Hello"'])
   expect(w.events.at(-1)!.text).toBe('Pip said to Mo: "Hello"')
 })
-test('speaking to someone out of earshot is refused in words', () => {
+test('speaking to someone out of earshot is said aloud all the same', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID)
-  addInhabitant(w, 'Mo', { x: pip.at.x + 10, y: pip.at.y })
-  const r = act(w, PIP_ID, { action: 'speak', params: { to: 'Mo', text: 'Hello' } })
-  expect(r.success).toBe(false); expect(r.message).toContain('anyone')
+  addInhabitant(w, 'Old Wren', { x: pip.at.x + 10, y: pip.at.y }); const mo = addInhabitant(w, 'Mo', pip.at)
+  const r = act(w, PIP_ID, { action: 'speak', params: { to: 'Wren', text: 'Morning' } })
+  expect(r).toMatchObject({ success: true, moodDelta: 0, heardBy: [mo.id], addressed: null })
+  expect(r.message).toBe('You say: "Morning" Old Wren is too far off to hear you.')
+  expect(r.spoken).toMatchObject({ text: 'Morning', toId: null, hearers: [mo.id] })
+})
+test('speaking to a sleeper, to nobody near, and to nobody the town knows', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID); const mo = addInhabitant(w, 'Mo', pip.at); mo.asleep = true
+  const say = (to: string) => { pip.busyUntil = 0; return act(w, PIP_ID, { action: 'speak', params: { to, text: 'Hello' } }) }
+  expect(say('Mo')).toMatchObject({ success: true, message: 'You say: "Hello" Mo is asleep.' })
+  expect(say('anyone').message).toBe('You say: "Hello" Nobody is near enough to hear.')
+  expect(say('Bertram').message).toBe('You say: "Hello" There is nobody here called Bertram. Nobody is near enough to hear.')
+})
+test('a name that fits two people is said to anyone', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID); addInhabitant(w, 'Old Fen', pip.at); addInhabitant(w, 'Fen Lane', pip.at)
+  const r = act(w, PIP_ID, { action: 'speak', params: { to: 'Fen', text: 'Hello' } })
+  expect(r.addressed).toBeNull(); expect(r.heardBy).toHaveLength(2)
+})
+test('speech and notes hold 400 characters and end whole', () => {
+  const w = createWorld(1); const long = 'This is one sentence of it. '.repeat(30)
+  act(w, PIP_ID, { action: 'speak', params: { text: long } })
+  expect(character(w, PIP_ID).said.length).toBeLessThanOrEqual(400); expect(character(w, PIP_ID).said.endsWith('.')).toBe(true)
+  character(w, PIP_ID).busyUntil = 0
+  act(w, PIP_ID, { action: 'leave_note', params: { text: long } })
+  const note = w.notes.at(-1)!.text
+  expect(note.length).toBeLessThanOrEqual(400); expect(note.endsWith('.')).toBe(true)
+})
+test('only speech carries a spoken record, with the place it was said', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID)
+  expect(act(w, PIP_ID, { action: 'speak', params: { text: 'Hi' } }).spoken).toEqual({ text: 'Hi', toId: null, hearers: [], place: placeOf(w, pip) })
+  pip.busyUntil = 0
+  expect(act(w, PIP_ID, { action: 'wait', params: {} }).spoken).toBeNull()
 })
 test('a note left at the pond is seen by whoever stands there', () => {
   const w = createWorld(1)

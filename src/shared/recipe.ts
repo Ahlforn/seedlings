@@ -21,6 +21,21 @@ export function cleanText(text: string, max: number): string {
     .trimEnd()
 }
 
+/**
+ * Cleans text and fits it to max without leaving it broken off mid-word: whole when it fits, else cut after
+ * the last sentence end that fits (if that keeps at least half of max), else at the last space, else plainly.
+ */
+export function cutText(text: string, max: number): string {
+  const clean = cleanText(text, text.length)
+  if (clean.length <= max) return clean
+  const head = clean.slice(0, max)
+  const end = Math.max(head.lastIndexOf('.'), head.lastIndexOf('!'), head.lastIndexOf('?'), head.lastIndexOf('…'))
+  if (end !== -1 && end + 1 >= max / 2) return head.slice(0, end + 1)
+  // A space right after the head means the head already ends on a whole word.
+  const space = clean[max] === ' ' ? max : head.lastIndexOf(' ')
+  return (space > 0 ? head.slice(0, space) : head).trimEnd()
+}
+
 type Result = { ok: true; recipe: Recipe } | { ok: false; reason: string }
 type Picked<T> = { ok: true; value: T } | { ok: false; reason: string }
 

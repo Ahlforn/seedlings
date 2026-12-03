@@ -1,4 +1,4 @@
-import { validateRecipe, workUnits, cleanText } from '../../src/shared/recipe.ts'
+import { validateRecipe, workUnits, cleanText, cutText } from '../../src/shared/recipe.ts'
 
 test('defaults make a small cream house with a red pitched roof', () => {
   const r = validateRecipe({})
@@ -26,3 +26,10 @@ test('bigger buildings take more work', () => {
   expect(big.ok && workUnits(big.recipe)).toBe(10)
 })
 test('cleanText', () => { expect(cleanText('  hi\tthere\u0007 ', 5)).toBe('hi th') })
+
+test('long words end at a sentence, else at a word', () => {
+  expect(cutText('One thing. Another thing here.', 20)).toBe('One thing.')
+  expect(cutText('a few plain words without end', 14)).toBe('a few plain')
+  expect(cutText('Hi. ' + 'word '.repeat(30), 50).length).toBeGreaterThan(40)   // "Hi." alone keeps too little
+  expect(cutText('short', 20)).toBe('short')
+})

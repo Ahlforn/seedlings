@@ -4,7 +4,7 @@
  * One table of moves drives all three, so they cannot drift apart.
  */
 
-import { COLOURS, EXTRAS, MARKS, PURPOSES, ROOFS, cleanText, validateRecipe, workUnits } from '../shared/recipe.ts'
+import { COLOURS, EXTRAS, MARKS, PURPOSES, ROOFS, cleanText, cutText, validateRecipe, workUnits } from '../shared/recipe.ts'
 import type { Act, Building, Character, MemoryKind, Purpose, Tile, Urgency, World } from '../shared/types.ts'
 import { clockOf } from './clock.ts'
 import { FACILITIES, facilityOf } from '../facilities/index.ts'
@@ -77,7 +77,10 @@ export type ActResult = {
   leaves: Left[]
   /** id of a character this move brought to life */
   created: string | null
+  /** what was said aloud, for the notice board and for minds that hear it; null for any other move */
+  spoken: Spoken | null
 }
+export type Spoken = { text: string; toId: string | null; hearers: string[]; place: string }
 
 const WALK_MINUTES_PER_TILE = 3
 const WANDER_REACH = 5
@@ -86,8 +89,8 @@ export const RAIN_WORDS = ['dry', 'a thin rain', 'raining hard', 'a storm']
 const RECENT_EVENTS = 8
 const NAME_MAX = 30
 const ABOUT_MAX = 80
-const SPEECH_MAX = 200
-const NOTE_MAX = 200
+export const SPEECH_MAX = 400
+export const NOTE_MAX = 400
 const WHO_MAX = 300
 const KIND_MAX = 40
 const LIST_ITEM_MAX = 40
@@ -98,7 +101,7 @@ type Thing = { name: string; at: Tile; describe: string; look: string }
 type Offer = { ok: true; params: Record<string, string[]> } | { ok: false; reason: string }
 type Done = {
   message: string; moodDelta: number; minutes: number; label: string; event: string
-  heardBy?: string[]; addressed?: string | null; leaves?: Left[]; created?: string | null
+  heardBy?: string[]; addressed?: string | null; leaves?: Left[]; created?: string | null; spoken?: Spoken | null
 }
 type Outcome = { ok: true; done: Done } | { ok: false; reason: string; label?: string }
 type MoveDef = {
@@ -165,6 +168,11 @@ function walk(c: Character, to: Tile): number {
   const minutes = distance(c.at, to) * WALK_MINUTES_PER_TILE
   c.at = { x: to.x, y: to.y }
   return minutes
+}
+
+/** Where a character is: the thing within a tile of them, or the open ground. */
+export function placeOf(world: World, c: Character): string {
+  return things(world, c).find((t) => distance(t.at, c.at) <= 1)?.name ?? 'the open ground'
 }
 
 function find<T extends { name: string }>(list: T[], name: string | undefined): T | undefined {
@@ -520,16 +528,24 @@ const MOVES: MoveDef[] = [
       name: 'speak', label: 'saying something out loud', tier: 'inhabitant',
       description: 'Say something out loud, to someone near or to whoever is listening. Everyone near enough hears it.',
       params: {
-        to: { hint: 'anyone, or someone near enough to hear you', optional: true },
-        text: { role: 'words', hint: 'what you say' },
+        to: { hint: 'anyone, or someone near enough to hear you', optional: true, open: true },
+        text: { role: 'words', hint: `what you say, at most ${SPEECH_MAX} characters` },
       },
     },
     offer: (world, c) => ({ ok: true, params: { to: ['anyone', ...withinHearing(world, c).map((other) => other.name)] } }),
     perform(world, c, params) {
-      const text = cleanText(params.text ?? '', SPEECH_MAX)
+      const text = cutText(params.text ?? '', SPEECH_MAX)
       if (text === '') return { ok: false, reason: 'Nothing was said: there were no words. Put them in "text".' }
       const hearers = withinHearing(world, c)
-      const to = params.to === undefined || same(params.to, 'anyone') ? null : find(hearers, params.to)!
+      // The name is read over everyone in town. Words are said aloud whoever is near; only who hears them depends on that.
+      const given = (params.to ?? '').trim()
+      const found = given === '' || same(given, 'anyone') ? null : resolveName(given, others(world, c).map((other) => other.name))
+      const named = found?.ok ? find(others(world, c), found.name)! : null
+      const to = named && hearers.includes(named) ? named : null
+      const notes: string[] = []
+      if (found && !found.ok && found.matches.length === 0) notes.push(`There is nobody here called ${cleanText(given, 40)}.`)
+      if (named && !to) notes.push(named.asleep ? `${named.name} is asleep.` : `${named.name} is too far off to hear you.`)
+      if (hearers.length === 0 && !named) notes.push('Nobody is near enough to hear.')
       c.said = text
       c.saidAt = world.minutes
       const leaves: Left[] = []
@@ -539,12 +555,14 @@ const MOVES: MoveDef[] = [
         if (hearer.heard.length > HEARD_MAX) hearer.heard.splice(0, hearer.heard.length - HEARD_MAX)
         leaves.push({ characterId: hearer.id, text: `${c.name} said${toYou ? ' to me' : ''}: "${text}"`, kind: 'person' })
       }
+      const heardBy = hearers.map((hearer) => hearer.id)
       return {
         ok: true,
         done: {
-          message: `You say${to ? ` to ${to.name}` : ''}: "${text}"`, moodDelta: 0, minutes: 2, label: 'saying something out loud',
+          message: [`You say${to ? ` to ${to.name}` : ''}: "${text}"`, ...notes].join(' '), moodDelta: 0, minutes: 2, label: 'saying something out loud',
           event: `${c.name} said${to ? ` to ${to.name}` : ''}: "${text}"`,
-          heardBy: hearers.map((hearer) => hearer.id), addressed: to?.id ?? null, leaves,
+          heardBy, addressed: to?.id ?? null, leaves,
+          spoken: { text, toId: to?.id ?? null, hearers: heardBy, place: placeOf(world, c) },
         },
       }
     },
@@ -553,13 +571,13 @@ const MOVES: MoveDef[] = [
     spec: {
       name: 'leave_note', label: 'leaving a note', tier: 'inhabitant',
       description: 'Write a short note and leave it where you are, for whoever comes by.',
-      params: { text: { role: 'words', hint: 'what the note says' } },
+      params: { text: { role: 'words', hint: `what the note says, at most ${NOTE_MAX} characters` } },
     },
     offer: () => ({ ok: true, params: {} }),
     perform(world, c, params) {
-      const text = cleanText(params.text ?? '', NOTE_MAX)
+      const text = cutText(params.text ?? '', NOTE_MAX)
       if (text === '') return { ok: false, reason: 'Nothing was written: the note had no words. Put them in "text".' }
-      const place = things(world, c).find((t) => distance(t.at, c.at) <= 1)?.name ?? 'the open ground'
+      const place = placeOf(world, c)
       world.notes.push({ id: `n${world.nextId++}`, at: { x: c.at.x, y: c.at.y }, place, by: c.name, text, minute: world.minutes })
       if (world.notes.length > NOTES_MAX) world.notes.splice(0, world.notes.length - NOTES_MAX)
       return { ok: true, done: { message: `You leave a note at ${place}.`, moodDelta: 0, minutes: 5, label: 'leaving a note', event: `${c.name} left a note at ${place}` } }
@@ -704,7 +722,7 @@ export function observe(world: World, characterId: string): Observation {
   }
 }
 
-const NOTHING_LEFT = { heardBy: [], addressed: null, leaves: [], created: null }
+const NOTHING_LEFT = { heardBy: [], addressed: null, leaves: [], created: null, spoken: null }
 
 /** One quiet refusal for every reason: nothing was done, so there is no mood penalty and no event. */
 function refuse(message: string, label: string): ActResult {
@@ -744,7 +762,7 @@ function apply(world: World, c: Character, done: Done): ActResult {
   addEvent(world, done.event)
   return {
     success: true, message: done.message, moodDelta: done.moodDelta, minutes: done.minutes, label: done.label,
-    heardBy: done.heardBy ?? [], addressed: done.addressed ?? null, leaves: done.leaves ?? [], created: done.created ?? null,
+    heardBy: done.heardBy ?? [], addressed: done.addressed ?? null, leaves: done.leaves ?? [], created: done.created ?? null, spoken: done.spoken ?? null,
   }
 }
 
