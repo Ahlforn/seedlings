@@ -10,7 +10,7 @@ import { clockOf } from './clock.ts'
 import { FACILITIES, facilityOf } from '../facilities/index.ts'
 import type { Facility, FacilityMove, FacilityServices } from '../facilities/contract.ts'
 import { resolveName, same } from '../shared/names.ts'
-import { HEARING, NOTES_MAX, RESERVED_NAMES, distance, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
+import { NOTES_MAX, RESERVED_NAMES, distance, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
 import { candidateSites } from './sites.ts'
 import { addTalk, talkWords, thread } from './talk.ts'
 import { addEvent, character, clamp, random, urgency } from './world.ts'
@@ -46,7 +46,7 @@ export type Observation = {
   environment: string
   room: string
   body: string
-  /** the newest 8 that were neither speech nor the character's own doing, oldest first */
+  /** the newest 8 that were neither speech nor the character's own doing (by its id), oldest first */
   recentEvents: string[]
   /** moves on offer, with the choices that are true right now */
   available: { name: string; params: Record<string, string[]> }[]
@@ -686,11 +686,12 @@ export function observe(world: World, characterId: string): Observation {
 
   const homeOf = c.homeId === null ? undefined : world.buildings.find((b) => b.id === c.homeId)
   const home = c.tier === 'origin' ? '' : homeOf ? `Your home is ${homeOf.name}.` : 'You have no home.'
+  // A sleeper cannot speak, so it has nobody near enough to hear it.
+  const hearing = c.asleep ? [] : withinHearing(world, c)
   const people = others(world, c)
     .sort((a, b) => distance(a.at, c.at) - distance(b.at, c.at))
     .map((other) => {
-      // A sleeper cannot speak, and cannot be heard by one.
-      const near = c.asleep || other.asleep ? '' : distance(other.at, c.at) <= HEARING ? ', near enough to hear you' : ''
+      const near = hearing.includes(other) ? ', near enough to hear you' : ''
       return `${other.name}, ${away(distance(other.at, c.at))}${near}, ${other.asleep ? 'asleep' : other.doing}`
     })
   const conversation = thread(c, world.minutes).map((line) => `${talkWords(line)}${line.fresh ? ' (new)' : ''}`)
@@ -717,7 +718,7 @@ export function observe(world: World, characterId: string): Observation {
     environment: `${clock.partOfDay}, ${RAIN_WORDS[world.rain]}.`,
     room,
     body: needs.join(', ') || 'comfortable',
-    recentEvents: world.events.filter((e) => !e.speech && !e.text.startsWith(`${c.name} `)).slice(-RECENT_EVENTS).map((e) => e.text),
+    recentEvents: world.events.filter((e) => !e.speech && e.by !== c.id).slice(-RECENT_EVENTS).map((e) => e.text),
     available,
     cannot,
     home,
@@ -765,7 +766,7 @@ function apply(world: World, c: Character, done: Done): ActResult {
   c.busyUntil = world.minutes + done.minutes
   c.doing = done.label
   c.body.mood = clamp(c.body.mood + done.moodDelta, -1, 1)
-  addEvent(world, done.event, done.speech)
+  addEvent(world, done.event, done.speech, c.id)
   return {
     success: true, message: done.message, moodDelta: done.moodDelta, minutes: done.minutes, label: done.label,
     heardBy: done.heardBy ?? [], addressed: done.addressed ?? null, leaves: done.leaves ?? [], created: done.created ?? null, spoken: done.spoken ?? null,
@@ -793,7 +794,7 @@ export function act(world: World, characterId: string, move: Act): ActResult {
 function failed(world: World, c: Character, outcome: { reason: string; moodDelta?: number; event?: string }, label: string): ActResult {
   const moodDelta = outcome.moodDelta ?? 0
   c.body.mood = clamp(c.body.mood + moodDelta, -1, 1)
-  if (outcome.event) addEvent(world, outcome.event)
+  if (outcome.event) addEvent(world, outcome.event, false, c.id)
   return { ...refuse(outcome.reason, label), moodDelta }
 }
 

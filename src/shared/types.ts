@@ -103,7 +103,7 @@ export type World = {
   features: Feature[]
   buildings: Building[]
   characters: Character[]
-  events: { minute: number; text: string; speech?: true }[]
+  events: { minute: number; text: string; speech?: true; by?: string }[]
   notes: Note[]
   /** how many inhabitants the budget can support; set by the scheduler */
   populationLimit: number

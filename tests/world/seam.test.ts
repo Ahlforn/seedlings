@@ -148,10 +148,18 @@ test('speech is not among what happened for those out of earshot, and does not c
   expect(observe(w, mo.id).recentEvents).toEqual([])
 })
 test("what happened leaves out one's own doings and reaches back past speech", () => {
-  const w = createWorld(1); addEvent(w, 'Mo ate at the berry bush')
-  for (let i = 0; i < 20; i++) addEvent(w, `Mo said: "${i}"`, true)
-  addEvent(w, 'Pip walked to the pond')
+  const w = createWorld(1); addEvent(w, 'Mo ate at the berry bush', false, 'c9')
+  for (let i = 0; i < 20; i++) addEvent(w, `Mo said: "${i}"`, true, 'c9')
+  addEvent(w, 'Pip walked to the pond', false, PIP_ID)
   expect(observe(w, PIP_ID).recentEvents).toEqual(['Mo ate at the berry bush'])
+})
+test('an event done to someone is theirs to see, and a name that extends another is not mistaken for it', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID); const mo = addInhabitant(w, 'Mo', pip.at); addInhabitant(w, 'Pip Lane', pip.at)
+  addEvent(w, 'Mo no longer has a home'); addEvent(w, 'Pip Lane ate at the berry bush', false, 'c9')
+  expect(observe(w, mo.id).recentEvents).toEqual(['Mo no longer has a home', 'Pip Lane ate at the berry bush'])
+  expect(observe(w, PIP_ID).recentEvents).toEqual(['Mo no longer has a home', 'Pip Lane ate at the berry bush'])
+  expect(act(w, PIP_ID, { action: 'wait', params: {} }).success).toBe(true)
+  expect(w.events.at(-1)!.by).toBe(PIP_ID); expect(observe(w, PIP_ID).recentEvents).toHaveLength(2)
 })
 test('who is around says who can hear', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID)

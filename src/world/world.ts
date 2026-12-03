@@ -36,8 +36,12 @@ export function character(world: World, id: string): Character {
 }
 
 /** speech is kept apart so that what happened can reach back past it, while the watch page still shows it. */
-export function addEvent(world: World, text: string, speech?: boolean): void {
-  world.events.push(speech ? { minute: world.minutes, text, speech: true } : { minute: world.minutes, text })
+export function addEvent(world: World, text: string, speech?: boolean, by?: string): void {
+  const event: World['events'][number] = { minute: world.minutes, text }
+  if (speech) event.speech = true
+  // Only what a character did itself says who did it; what happened to them, or to the town, has no actor.
+  if (by) event.by = by
+  world.events.push(event)
   if (world.events.length > MAX_EVENTS) world.events.splice(0, world.events.length - MAX_EVENTS)
 }
 
@@ -119,7 +123,8 @@ export function migrateWorld(world: World): World {
     c.sheet ??= null
     // What a stage 3 character had heard is shown once more, as new.
     const old = c as Character & { heard?: { from: string; text: string; minute: number; toYou: boolean }[] }
-    c.talk ??= (old.heard ?? []).map((h) => ({ from: h.from, mine: false, to: null, toYou: h.toYou, text: h.text, minute: h.minute, fresh: true }))
+    // Restamped to now so that a thread older than two hours is still seen once.
+    c.talk ??= (old.heard ?? []).map((h) => ({ from: h.from, mine: false, to: null, toYou: h.toYou, text: h.text, minute: world.minutes, fresh: true }))
     delete old.heard
   }
   return world
@@ -141,7 +146,7 @@ function drift(world: World, c: Character, hours: number): void {
     c.doing = 'idle'
     c.busyUntil = world.minutes
     body.mood = clamp(body.mood + WAKE_MOOD, -1, 1)
-    addEvent(world, `${c.name} woke up`)
+    addEvent(world, `${c.name} woke up`, false, c.id)
   } else if (!c.asleep && c.doing !== 'idle' && world.minutes >= c.busyUntil) {
     c.doing = 'idle'
   }

@@ -67,6 +67,12 @@ test('a stage 3 world with something heard shows it once more as new', () => {
   migrateWorld(w)
   expect(observe(w, PIP_ID).conversation).toEqual(['Mo said to you: "Hi" (new)']); expect('heard' in character(w, PIP_ID)).toBe(false)
 })
+test('a stage 3 line older than two hours is still seen once as new', () => {
+  const w = createWorld(1); w.minutes += 500; const c = character(w, PIP_ID) as any
+  delete c.talk; c.heard = [{ from: 'Mo', text: 'Hi', minute: w.minutes - 200, toYou: false }]
+  migrateWorld(w)
+  expect(observe(w, PIP_ID).conversation).toEqual(['Mo said: "Hi" (new)'])
+})
 test('speech events are marked, and old ones are not', () => {
   const w = createWorld(1); addEvent(w, 'x'); addEvent(w, 'y', true)
   expect(w.events.map((e) => e.speech)).toEqual([undefined, true])
