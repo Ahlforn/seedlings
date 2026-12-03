@@ -241,3 +241,22 @@ describe('facility moves in turns', () => {
     expect(queued.results[0]).toMatchObject({ success: true, message: 'You sit on the bench.' })
   })
 })
+
+test('the next turn says what was just done and why it did not work', async () => {
+  const d = deps(['{"do":[{"action":"look_at","params":{"target":"the moon"}}]}', '{"do":[{"action":"wait","params":{}}]}'])
+  await runTurn(d, PIP_ID); await runTurn(d, PIP_ID)
+  expect(d.model.requests[1].user).toContain('WHAT YOU JUST DID:\n- Looking closely at something, which did not work: For target you gave "the moon".')
+  expect(JSON.parse(d.store.recentTurns(PIP_ID, 1)[0].observation).did).toHaveLength(1)
+})
+test('only the last four moves are shown, oldest first, queued ones included', async () => {
+  const three = '{"do":[{"action":"wait","params":{}},{"action":"speak","params":{"text":"one"}},{"action":"speak","params":{"text":"two"}}]}'
+  const d = deps([three, '{"do":[{"action":"look_at","params":{"target":"the moon"}}]}', '{"do":[{"action":"wait","params":{}}]}', '{"do":[{"action":"wait","params":{}}]}'])
+  advance(d.world, (await runTurn(d, PIP_ID)).results[0].minutes); advance(d.world, (await performQueued(d, PIP_ID))!.results[0].minutes); await performQueued(d, PIP_ID); advance(d.world, 2)
+  await runTurn(d, PIP_ID); advance(d.world, 15); await runTurn(d, PIP_ID); advance(d.world, 15); await runTurn(d, PIP_ID)
+  const did = JSON.parse(d.store.recentTurns(PIP_ID, 1)[0].observation).did as string[]
+  expect(did).toHaveLength(4)
+  expect(did[0]).toContain('"one"')
+  expect(did[1]).toContain('"two"')
+  expect(did[2]).toContain('which did not work')
+  expect(did[3]).toMatch(/^Staying still: /)
+})

@@ -32,6 +32,8 @@ export type Manifest = {
   description: string
   glossary: string[]
   stance: string
+  /** what is true of every move, said plainly after the stance */
+  fact: string
   moves: MoveSpec[]
 }
 export type Observation = {
@@ -623,6 +625,7 @@ export function manifest(tier: Character['tier']): Manifest {
       ...FACILITIES.map((f) => `${f.name} (build it with purpose "${f.kind}"): ${f.about}`),
     ],
     stance: 'Nobody tells you what to do with your day.',
+    fact: 'Only the things listed change the world. Saying or planning a thing does not do it.',
     moves: [...MOVES.filter((move) => allows(tier, move.spec)).map((move) => move.spec), ...facilitySpecs(tier)],
   }
 }

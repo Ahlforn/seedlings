@@ -75,6 +75,8 @@ export type Store = {
   setTurnResults(id: number, results: string): void
   /** kind 'turn' only, both ends included */
   turnsBetween(characterId: string, fromId: number, toId: number): TurnRow[]
+  /** kind 'turn' only, newest first */
+  recentTurns(characterId: string, limit: number): TurnRow[]
   /** 0 when there is none */
   lastTurnId(characterId: string): number
   addMemory(m: { characterId: string; text: string; kind: MemoryKind; sinceMinutes: number }): number
@@ -196,6 +198,7 @@ export function openStore(path: string): Store {
   const getTurn = db.prepare('select * from turns where id = ?')
   const setTurnResults = db.prepare('update turns set results = ? where id = ?')
   const turnsBetween = db.prepare("select * from turns where characterId = ? and kind = 'turn' and id between ? and ? order by id")
+  const recentTurns = db.prepare("select * from turns where characterId = ? and kind = 'turn' order by id desc limit ?")
   const lastTurnId = db.prepare("select coalesce(max(id), 0) as id from turns where characterId = ? and kind = 'turn'")
   const addMemory = db.prepare('insert into memories (characterId, text, kind, sinceMinutes) values (@characterId, @text, @kind, @sinceMinutes)')
   const memories = db.prepare('select * from memories where characterId = ? order by id')
@@ -243,6 +246,7 @@ export function openStore(path: string): Store {
     getTurn: (id) => (getTurn.get(id) as TurnRow | undefined) ?? null,
     setTurnResults: (id, results) => { setTurnResults.run(results, id) },
     turnsBetween: (characterId, fromId, toId) => turnsBetween.all(characterId, fromId, toId) as TurnRow[],
+    recentTurns: (characterId, limit) => recentTurns.all(characterId, limit) as TurnRow[],
     lastTurnId: (characterId) => (lastTurnId.get(characterId) as { id: number }).id,
     addMemory: (m) => Number(addMemory.run(m).lastInsertRowid),
     memories: (characterId) => memories.all(characterId) as Memory[],

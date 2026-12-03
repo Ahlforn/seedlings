@@ -9,6 +9,7 @@ const firstSite = (w: ReturnType<typeof createWorld>) =>
 
 test('the manifest carries the stance and every move', () => {
   expect(manifest('origin').stance).toBe('Nobody tells you what to do with your day.')
+  expect(manifest('origin').fact).toBe('Only the things listed change the world. Saying or planning a thing does not do it.')
   expect(manifest('origin').moves.map((m) => m.name)).toContain('leave_note')
 })
 test('on day one Pip can start a building but has nothing to work on', () => {

@@ -67,6 +67,17 @@ function refuseIfCutOff(reply: ModelReply): void {
   throw new ModelError('The model ran out of room before it finished answering. Raise SEEDLINGS_MAX_TOKENS.')
 }
 
+/** How many of the character's latest moves it is told about. */
+const DID_SHOWN = 4
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** The last few moves this character made, oldest first, queued ones included, with why any did not work. */
+export function justDid(store: Store, characterId: string): string[] {
+  const results = store.recentTurns(characterId, DID_SHOWN).reverse()
+    .flatMap((turn) => JSON.parse(turn.results) as ActResult[])
+  return results.slice(-DID_SHOWN).map((r) => r.success ? `${sentence(r.label)}: ${r.message}` : `${sentence(r.label)}, which did not work: ${r.message}`)
+}
+
 const finishedCount = (world: World) => world.buildings.filter((b) => b.workLeft === 0).length
 
 type Performed = { result: ActResult; wentToSleep: boolean; finishedBuilding: boolean }
@@ -100,7 +111,8 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
   const observation = observe(world, characterId)
   const recalled = recall(store.memories(characterId), observation, mind.memoriesRecalled)
   const system = systemPrompt(manifest(c.tier), observation, sheetFor(c))
-  const user = whatISee(observation, recalled, store.beliefs(characterId).filter((belief) => !belief.key.endsWith(':wrong')), store.openMindItems(characterId).slice(0, mind.mindShown))
+  const did = justDid(store, characterId)
+  const user = whatISee(observation, recalled, store.beliefs(characterId).filter((belief) => !belief.key.endsWith(':wrong')), store.openMindItems(characterId).slice(0, mind.mindShown), did)
 
   // Written before asking: if the database cannot be written, the model is never called,
   // so no request can go unrecorded.
@@ -134,7 +146,7 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
     kind: 'turn',
     realTs: deps.now(),
     worldMinutes: world.minutes,
-    observation: JSON.stringify(observation),
+    observation: JSON.stringify({ ...observation, did }),
     systemPrompt: system,
     userPrompt: user,
     rawReply: replies.map((reply) => reply.text).join('\n---\n'),

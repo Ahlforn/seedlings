@@ -34,7 +34,7 @@ export function systemPrompt(m: Manifest, o: Observation, sheet: Sheet): string 
 WHERE YOU ARE: ${m.description}
 ${m.glossary.map((line) => `- ${line}`).join('\n')}
 
-${m.stance} What you do comes from how you feel, what's on your mind and what's in front of you. You can only do the things listed below.
+${m.stance} ${m.fact} What you do comes from how you feel, what's on your mind and what's in front of you. You can only do the things listed below.
 
 HOW YOU WORK:
 - Decide one to three moves at a time, in order. They happen one after another.
@@ -44,7 +44,7 @@ WHAT YOU CAN DO:
 ${moves.join('\n')}
 
 RESPOND WITH JSON ONLY:
-{"consider": "one short line to yourself before you choose, fifteen words at most", "do": [{"action": "<name>", "params": {...}}], "because": "your reason, in a few plain words", "remember": {"text": "one thing from just now worth keeping, in your own words", "kind": "person|work|fact|moment"}}
+{"consider": "what you think before you choose, one to three sentences", "do": [{"action": "<name>", "params": {...}}], "because": "your reason, in one sentence", "remember": {"text": "one thing from just now worth keeping, in your own words", "kind": "person|work|fact|moment"}}
 "do" holds one to three moves from the list above, never none. "remember" is optional: leave it out unless something is worth keeping.`
 }
 
@@ -59,11 +59,13 @@ function moodWords(mood: number): string {
 const list = (lines: string[]) => lines.map((line) => `- ${line}`).join('\n')
 
 /** The user message: what is in front of the character, and what comes to mind. Empty sections are left out. */
-export function whatISee(o: Observation, recalled: Memory[], beliefs: Belief[], loudest: MindItem[]): string {
+export function whatISee(o: Observation, recalled: Memory[], beliefs: Belief[], loudest: MindItem[], did: string[]): string {
   const sections = [`THE TIME: ${o.clock}. ${o.environment}`, `THE PLACE: ${o.room}`]
   if (o.here.length) sections.push(`HERE:\n${list(o.here)}`)
   if (o.home) sections.push(`YOUR HOME: ${o.home}`)
   if (o.people.length) sections.push(`WHO IS AROUND:\n${list(o.people)}`)
+  if (did.length) sections.push(`WHAT YOU JUST DID:
+${list(did)}`)
   if (o.conversation.length) sections.push(`THE CONVERSATION:\n${list(o.conversation)}`)
   if (o.notes.length) sections.push(`NOTES HERE:\n${list(o.notes)}`)
   if (o.recentEvents.length) sections.push(`EARLIER:\n${list(o.recentEvents)}`)
