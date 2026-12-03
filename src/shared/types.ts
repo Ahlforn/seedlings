@@ -67,8 +67,8 @@ export type Act = { action: string; params: Record<string, string> }
 export type Sheet = { name: string; you: string; core: string; traits: string[]; values: string[]; fears: string[] }
 export type Mark = 'ears' | 'antennae' | 'tail' | 'hat' | 'scarf' | 'spots'
 export type Look = { colour: Colour; mark: Mark }
-/** Something said within earshot, kept until the listener's next turn. */
-export type Heard = { from: string; text: string; minute: number; toYou: boolean }
+/** One line of a conversation as one character has it: said by them, or heard. fresh: not yet seen on a turn. */
+export type TalkLine = { from: string; mine: boolean; to: string | null; toYou: boolean; text: string; minute: number; fresh: boolean }
 export type Note = { id: string; at: Tile; place: string; by: string; text: string; minute: number }
 
 export type Character = {
@@ -90,7 +90,8 @@ export type Character = {
   homeId: string | null
   look: Look | null
   sheet: Sheet | null
-  heard: Heard[]
+  /** the thread this character is in; see world/talk.ts */
+  talk: TalkLine[]
 }
 
 export type World = {
@@ -102,7 +103,7 @@ export type World = {
   features: Feature[]
   buildings: Building[]
   characters: Character[]
-  events: { minute: number; text: string }[]
+  events: { minute: number; text: string; speech?: true }[]
   notes: Note[]
   /** how many inhabitants the budget can support; set by the scheduler */
   populationLimit: number

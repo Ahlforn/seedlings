@@ -150,24 +150,25 @@ import { addInhabitant } from '../world/helpers.ts'
 
 const moth = { name: 'Mo', you: 'a moth', core: 'Shy.', traits: ['shy'], values: ['quiet'], fears: ['noise'] }
 
-test('an inhabitant thinks with its own sheet and the small model, and hears once', async () => {
+test('an inhabitant thinks with its own sheet and the small model, and reads what is new once', async () => {
   const d = deps([waitReply]); const mo = addInhabitant(d.world, 'Mo', character(d.world, PIP_ID).at); mo.sheet = moth
-  mo.heard = [{ from: 'Pip', text: 'Hi', minute: d.world.minutes, toYou: true }]
+  mo.talk = [{ from: 'Pip', mine: false, to: 'Mo', toYou: true, text: 'Hi', minute: d.world.minutes, fresh: true }]
   const out = await runTurn(d, mo.id)
   const req = d.model.requests[0]
   expect(req.model).toBe('glm-5.3-flash'); expect(req.sessionId).toBe(mo.id)
   expect(req.system).toContain('You are Mo, a moth'); expect(req.system).not.toContain('start_building')
   expect(req.system).toContain('Pip, a seedling, built everything else here')
-  expect(req.user).toContain('Pip said to you: "Hi"'); expect(mo.heard).toEqual([])
+  expect(req.user).toContain('THE CONVERSATION:\n- Pip said to you: "Hi" (new)')
+  expect(mo.talk).toHaveLength(1); expect(mo.talk[0].fresh).toBe(false)
   expect(d.store.getTurn(out.turnId)!.model).toBe('glm-5.3-flash')
   expect(d.store.spentBetween(0, d.now() + 1, { except: PIP_ID })).toBeCloseTo(0.01)
 })
-test('what Pip says is remembered by whoever heard it', async () => {
+test('what Pip says is heard by whoever is near, and leaves no memory', async () => {
   const say = '{"consider":"hi","do":[{"action":"speak","params":{"to":"Mo","text":"Welcome"}}],"because":"."}'
   const d = deps([say]); const mo = addInhabitant(d.world, 'Mo', character(d.world, PIP_ID).at)
   const out = await runTurn(d, PIP_ID)
   expect(out.heardBy).toEqual([mo.id]); expect(out.created).toBeNull()
-  expect(d.store.memories(mo.id).map((m) => m.text)).toContain('Pip said to me: "Welcome"')
+  expect(mo.talk.map((l) => l.text)).toEqual(['Welcome']); expect(d.store.memories(mo.id)).toEqual([])
 })
 test('a queued move that speaks is heard too', async () => {
   const two = '{"consider":"hi","do":[{"action":"wait","params":{}},{"action":"speak","params":{"text":"Morning"}}],"because":"."}'
@@ -175,13 +176,28 @@ test('a queued move that speaks is heard too', async () => {
   await runTurn(d, PIP_ID); advance(d.world, 20)
   const out = (await performQueued(d, PIP_ID))!
   expect(out.heardBy).toEqual([mo.id])
-  expect(d.store.memories(mo.id).map((m) => m.text)).toContain('Pip said: "Morning"')
+  expect(mo.talk.map((l) => l.text)).toEqual(['Morning'])
 })
-test('a failed call leaves what was heard for next time', async () => {
-  const d = deps([new ModelError('down')]); const mo = addInhabitant(d.world, 'Mo', { x: 1, y: 1 })
-  mo.heard = [{ from: 'Pip', text: 'Hi', minute: 0, toYou: false }]
+test('every line is recorded once with who heard it, from first and queued moves alike', async () => {
+  const two = '{"do":[{"action":"look_at","params":{"target":"the pond"}},{"action":"speak","params":{"text":"cold"}}]}'
+  const d = deps([two]); const pip = character(d.world, PIP_ID); const mo = addInhabitant(d.world, 'Mo', { x: 11, y: 15 })
+  const first = await runTurn(d, PIP_ID); advance(d.world, first.results[0].minutes)
+  expect(d.store.linesOf(PIP_ID, 0)).toEqual([])                                  // the first move was not speech
+  await performQueued(d, PIP_ID)
+  expect(d.store.linesOf(mo.id, 0)).toMatchObject([{ speakerId: PIP_ID, speaker: 'Pip', toId: null, hearers: [mo.id], text: 'cold', place: expect.any(String), minute: d.world.minutes }])
+  expect(d.store.linesOf(PIP_ID, 0)).toHaveLength(1); expect(d.store.linesOf('nobody', 0)).toEqual([])
+  // and a first move that speaks is recorded the same way
+  const d2 = deps(['{"do":[{"action":"speak","params":{"to":"Mo","text":"hello"}}]}']); const mo2 = addInhabitant(d2.world, 'Mo', character(d2.world, PIP_ID).at)
+  await runTurn(d2, PIP_ID)
+  expect(d2.store.linesOf(mo2.id, 0)).toMatchObject([{ toId: mo2.id, hearers: [mo2.id], text: 'hello' }]); expect(pip.talk).toHaveLength(1)
+})
+test('lines are marked read only when the model could be asked', async () => {
+  const d = deps([new ModelError('down'), waitReply]); const mo = addInhabitant(d.world, 'Mo', { x: 1, y: 1 })
+  mo.talk = [{ from: 'Pip', mine: false, to: null, toYou: false, text: 'Hi', minute: 0, fresh: true }]
   await expect(runTurn(d, mo.id)).rejects.toThrow('down')
-  expect(mo.heard).toHaveLength(1)
+  expect(mo.talk[0].fresh).toBe(true)
+  await runTurn(d, mo.id)
+  expect(mo.talk[0].fresh).toBe(false)
 })
 test('an inhabitant reflection uses its sheet and tidies to the smaller cap', async () => {
   const sleep = '{"consider":"tired","do":[{"action":"sleep","params":{"target":"the hollow tree"}}],"because":"."}'

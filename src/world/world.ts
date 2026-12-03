@@ -35,8 +35,9 @@ export function character(world: World, id: string): Character {
   return found
 }
 
-export function addEvent(world: World, text: string): void {
-  world.events.push({ minute: world.minutes, text })
+/** speech is kept apart so that what happened can reach back past it, while the watch page still shows it. */
+export function addEvent(world: World, text: string, speech?: boolean): void {
+  world.events.push(speech ? { minute: world.minutes, text, speech: true } : { minute: world.minutes, text })
   if (world.events.length > MAX_EVENTS) world.events.splice(0, world.events.length - MAX_EVENTS)
 }
 
@@ -94,7 +95,7 @@ export function createWorld(seed: number): World {
     homeId: null,
     look: null,
     sheet: null,
-    heard: [],
+    talk: [],
   })
   return world
 }
@@ -116,7 +117,10 @@ export function migrateWorld(world: World): World {
     c.homeId ??= null
     c.look ??= null
     c.sheet ??= null
-    c.heard ??= []
+    // What a stage 3 character had heard is shown once more, as new.
+    const old = c as Character & { heard?: { from: string; text: string; minute: number; toYou: boolean }[] }
+    c.talk ??= (old.heard ?? []).map((h) => ({ from: h.from, mine: false, to: null, toYou: h.toYou, text: h.text, minute: h.minute, fresh: true }))
+    delete old.heard
   }
   return world
 }

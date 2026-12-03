@@ -10,8 +10,9 @@ import { clockOf } from './clock.ts'
 import { FACILITIES, facilityOf } from '../facilities/index.ts'
 import type { Facility, FacilityMove, FacilityServices } from '../facilities/contract.ts'
 import { resolveName, same } from '../shared/names.ts'
-import { HEARD_MAX, NOTES_MAX, RESERVED_NAMES, distance, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
+import { HEARING, NOTES_MAX, RESERVED_NAMES, distance, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
 import { candidateSites } from './sites.ts'
+import { addTalk, talkWords, thread } from './talk.ts'
 import { addEvent, character, clamp, random, urgency } from './world.ts'
 
 export type { Act } from '../shared/types.ts'
@@ -45,7 +46,7 @@ export type Observation = {
   environment: string
   room: string
   body: string
-  /** newest 8, oldest first */
+  /** the newest 8 that were neither speech nor the character's own doing, oldest first */
   recentEvents: string[]
   /** moves on offer, with the choices that are true right now */
   available: { name: string; params: Record<string, string[]> }[]
@@ -55,8 +56,8 @@ export type Observation = {
   home: string
   /** every other character, nearest first */
   people: string[]
-  /** what was said within earshot since the last turn, oldest first */
-  heard: string[]
+  /** the conversation thread, oldest first; lines not yet seen on a turn end in (new) */
+  conversation: string[]
   /** notes within arm's reach */
   notes: string[]
   /** what a facility here shows: pictures on the wall, its hours when shut */
@@ -102,6 +103,8 @@ type Offer = { ok: true; params: Record<string, string[]> } | { ok: false; reaso
 type Done = {
   message: string; moodDelta: number; minutes: number; label: string; event: string
   heardBy?: string[]; addressed?: string | null; leaves?: Left[]; created?: string | null; spoken?: Spoken | null
+  /** said aloud: shown on the watch page, but not among what happened */
+  speech?: true
 }
 type Outcome = { ok: true; done: Done } | { ok: false; reason: string; label?: string }
 type MoveDef = {
@@ -211,7 +214,7 @@ export function bringToLife(
       name, you: cleanText(sheet.kind ?? '', KIND_MAX) || 'a small creature', core: who, traits,
       values: listOf(sheet.cares_about, MAX_OTHERS), fears: listOf(sheet.fears, MAX_OTHERS),
     },
-    heard: [],
+    talk: [],
   }
   world.characters.push(character)
   return { ok: true, character }
@@ -548,12 +551,11 @@ const MOVES: MoveDef[] = [
       if (hearers.length === 0 && !named) notes.push('Nobody is near enough to hear.')
       c.said = text
       c.saidAt = world.minutes
-      const leaves: Left[] = []
+      // Every side of the conversation keeps the line, the speaker's own included; it is not copied into memories.
+      const minute = world.minutes
+      addTalk(c, { from: c.name, mine: true, to: to?.name ?? null, toYou: false, text, minute, fresh: false })
       for (const hearer of hearers) {
-        const toYou = hearer === to
-        hearer.heard.push({ from: c.name, text, minute: world.minutes, toYou })
-        if (hearer.heard.length > HEARD_MAX) hearer.heard.splice(0, hearer.heard.length - HEARD_MAX)
-        leaves.push({ characterId: hearer.id, text: `${c.name} said${toYou ? ' to me' : ''}: "${text}"`, kind: 'person' })
+        addTalk(hearer, { from: c.name, mine: false, to: to?.name ?? null, toYou: hearer === to, text, minute, fresh: true })
       }
       const heardBy = hearers.map((hearer) => hearer.id)
       return {
@@ -561,7 +563,7 @@ const MOVES: MoveDef[] = [
         done: {
           message: [`You say${to ? ` to ${to.name}` : ''}: "${text}"`, ...notes].join(' '), moodDelta: 0, minutes: 2, label: 'saying something out loud',
           event: `${c.name} said${to ? ` to ${to.name}` : ''}: "${text}"`,
-          heardBy, addressed: to?.id ?? null, leaves,
+          heardBy, addressed: to?.id ?? null, speech: true,
           spoken: { text, toId: to?.id ?? null, hearers: heardBy, place: placeOf(world, c) },
         },
       }
@@ -686,8 +688,12 @@ export function observe(world: World, characterId: string): Observation {
   const home = c.tier === 'origin' ? '' : homeOf ? `Your home is ${homeOf.name}.` : 'You have no home.'
   const people = others(world, c)
     .sort((a, b) => distance(a.at, c.at) - distance(b.at, c.at))
-    .map((other) => `${other.name}, ${away(distance(other.at, c.at))}, ${other.asleep ? 'asleep' : other.doing}`)
-  const heard = c.heard.map((h) => `${h.from} said${h.toYou ? ' to you' : ''}: "${h.text}"`)
+    .map((other) => {
+      // A sleeper cannot speak, and cannot be heard by one.
+      const near = c.asleep || other.asleep ? '' : distance(other.at, c.at) <= HEARING ? ', near enough to hear you' : ''
+      return `${other.name}, ${away(distance(other.at, c.at))}${near}, ${other.asleep ? 'asleep' : other.doing}`
+    })
+  const conversation = thread(c, world.minutes).map((line) => `${talkWords(line)}${line.fresh ? ' (new)' : ''}`)
   const notes = world.notes.filter((n) => distance(n.at, c.at) <= 1).map((n) => `A note at ${n.place} from ${n.by}: "${n.text}"`)
 
   const around = things(world, c).map((t) => ({ text: t.describe, tiles: distance(t.at, c.at) }))
@@ -711,12 +717,12 @@ export function observe(world: World, characterId: string): Observation {
     environment: `${clock.partOfDay}, ${RAIN_WORDS[world.rain]}.`,
     room,
     body: needs.join(', ') || 'comfortable',
-    recentEvents: world.events.slice(-RECENT_EVENTS).map((e) => e.text),
+    recentEvents: world.events.filter((e) => !e.speech && !e.text.startsWith(`${c.name} `)).slice(-RECENT_EVENTS).map((e) => e.text),
     available,
     cannot,
     home,
     people,
-    heard,
+    conversation,
     notes,
     here: facilities.lines,
   }
@@ -759,7 +765,7 @@ function apply(world: World, c: Character, done: Done): ActResult {
   c.busyUntil = world.minutes + done.minutes
   c.doing = done.label
   c.body.mood = clamp(c.body.mood + done.moodDelta, -1, 1)
-  addEvent(world, done.event)
+  addEvent(world, done.event, done.speech)
   return {
     success: true, message: done.message, moodDelta: done.moodDelta, minutes: done.minutes, label: done.label,
     heardBy: done.heardBy ?? [], addressed: done.addressed ?? null, leaves: done.leaves ?? [], created: done.created ?? null, spoken: done.spoken ?? null,

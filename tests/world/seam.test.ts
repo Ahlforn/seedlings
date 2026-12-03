@@ -1,4 +1,4 @@
-import { createWorld, character, advance, PIP_ID } from '../../src/world/world.ts'
+import { createWorld, character, advance, addEvent, PIP_ID } from '../../src/world/world.ts'
 import type { Act } from '../../src/shared/types.ts'
 import { manifest, observe, act, placeOf } from '../../src/world/seam.ts'
 import { addInhabitant, home } from './helpers.ts'
@@ -114,18 +114,50 @@ test('a place named without its "the" is still understood', () => {
 
 // ---- Stage 2: people, hearing, notes ----
 
-test('speaking to someone is heard by everyone near and remembered by each', () => {
+test('speaking to someone is heard by everyone near, and leaves no memories', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID)
   const mo = addInhabitant(w, 'Mo', pip.at); const fen = addInhabitant(w, 'Fen', { x: pip.at.x + 1, y: pip.at.y })
   const r = act(w, PIP_ID, { action: 'speak', params: { to: 'Mo', text: 'Hello' } })
   expect(r.success).toBe(true); expect([...r.heardBy].sort()).toEqual([mo.id, fen.id].sort())
-  expect(mo.heard[0]).toMatchObject({ from: 'Pip', text: 'Hello', toYou: true })
-  expect(fen.heard[0].toYou).toBe(false)
-  expect(r.leaves).toContainEqual({ characterId: mo.id, text: 'Pip said to me: "Hello"', kind: 'person' })
-  expect(r.leaves).toContainEqual({ characterId: fen.id, text: 'Pip said: "Hello"', kind: 'person' })
-  expect(observe(w, mo.id).heard).toEqual(['Pip said to you: "Hello"'])
-  expect(observe(w, fen.id).heard).toEqual(['Pip said: "Hello"'])
-  expect(w.events.at(-1)!.text).toBe('Pip said to Mo: "Hello"')
+  expect(mo.talk[0]).toMatchObject({ from: 'Pip', mine: false, to: 'Mo', toYou: true, text: 'Hello', fresh: true })
+  expect(fen.talk[0]).toMatchObject({ to: 'Mo', toYou: false, fresh: true })
+  expect(pip.talk[0]).toMatchObject({ from: 'Pip', mine: true, to: 'Mo', text: 'Hello', fresh: false })
+  expect(r.leaves).toEqual([])
+  expect(observe(w, mo.id).conversation).toEqual(['Pip said to you: "Hello" (new)'])
+  expect(observe(w, fen.id).conversation).toEqual(['Pip said to Mo: "Hello" (new)'])
+  expect(observe(w, PIP_ID).conversation).toEqual(['You said to Mo: "Hello"'])
+  expect(w.events.at(-1)).toMatchObject({ text: 'Pip said to Mo: "Hello"', speech: true })
+})
+test('both sides of a conversation are in the thread, in order, with what is new marked', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID); const mo = addInhabitant(w, 'Mo', pip.at)
+  act(w, PIP_ID, { action: 'speak', params: { to: 'Mo', text: "Cold, isn't it?" } })
+  act(w, mo.id, { action: 'speak', params: { to: 'Pip', text: 'Very.' } })
+  expect(observe(w, PIP_ID).conversation).toEqual(['You said to Mo: "Cold, isn\'t it?"', 'Mo said to you: "Very." (new)'])
+  expect(observe(w, mo.id).conversation).toEqual(['Pip said to you: "Cold, isn\'t it?" (new)', 'You said to Pip: "Very."'])
+})
+test('lines said to nobody in particular are worded so', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID); const mo = addInhabitant(w, 'Mo', pip.at)
+  act(w, mo.id, { action: 'speak', params: { text: 'Hm.' } })
+  expect(observe(w, PIP_ID).conversation).toEqual(['Mo said: "Hm." (new)'])
+  expect(observe(w, mo.id).conversation).toEqual(['You said: "Hm."'])
+})
+test('speech is not among what happened for those out of earshot, and does not crowd out what did', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID); const mo = addInhabitant(w, 'Mo', pip.at); const fen = addInhabitant(w, 'Fen', { x: pip.at.x + 10, y: pip.at.y })
+  act(w, PIP_ID, { action: 'speak', params: { to: 'Mo', text: 'Hello' } })
+  expect(observe(w, fen.id).conversation).toEqual([]); expect(observe(w, fen.id).recentEvents.join()).not.toContain('Hello')
+  expect(observe(w, mo.id).recentEvents).toEqual([])
+})
+test("what happened leaves out one's own doings and reaches back past speech", () => {
+  const w = createWorld(1); addEvent(w, 'Mo ate at the berry bush')
+  for (let i = 0; i < 20; i++) addEvent(w, `Mo said: "${i}"`, true)
+  addEvent(w, 'Pip walked to the pond')
+  expect(observe(w, PIP_ID).recentEvents).toEqual(['Mo ate at the berry bush'])
+})
+test('who is around says who can hear', () => {
+  const w = createWorld(1); const pip = character(w, PIP_ID)
+  addInhabitant(w, 'Mo', { x: pip.at.x + 2, y: pip.at.y }); addInhabitant(w, 'Fen', { x: pip.at.x + 9, y: pip.at.y })
+  const dot = addInhabitant(w, 'Dot', { x: pip.at.x + 1, y: pip.at.y }); dot.asleep = true
+  expect(observe(w, PIP_ID).people).toEqual(["Dot, in arm's reach, asleep", 'Mo, a few steps away, near enough to hear you, idle', 'Fen, a walk away, idle'])
 })
 test('speaking to someone out of earshot is said aloud all the same', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID)

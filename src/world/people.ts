@@ -4,8 +4,6 @@ import type { Building, Character, Tile, World } from '../shared/types.ts'
 
 /** How far speech carries, in tiles. */
 export const HEARING = 4
-/** What a character keeps of what it heard, until its next turn. */
-export const HEARD_MAX = 5
 /** Notes in the whole world; the oldest go first. */
 export const NOTES_MAX = 40
 /** Words that already mean something to the world and cannot be a name. */

@@ -43,20 +43,33 @@ test('only the newest 50 events are kept', () => {
 
 // ---- Stage 2 ----
 import { migrateWorld } from '../../src/world/world.ts'
+import { observe } from '../../src/world/seam.ts'
 test('a new world starts with no notes and room for nobody', () => {
   const w = createWorld(1)
   expect(w.notes).toEqual([]); expect(w.populationLimit).toBe(0)
-  expect(character(w, PIP_ID)).toMatchObject({ homeId: null, look: null, sheet: null, heard: [] })
+  expect(character(w, PIP_ID)).toMatchObject({ homeId: null, look: null, sheet: null, talk: [] })
 })
 // Review Focus 3
 test('a stage 1 world gains the new fields and keeps everything else', () => {
   const old = JSON.parse(JSON.stringify(createWorld(1)))
   delete old.notes; delete old.populationLimit
-  for (const c of old.characters) { delete c.homeId; delete c.look; delete c.sheet; delete c.heard }
+  for (const c of old.characters) { delete c.homeId; delete c.look; delete c.sheet; delete c.talk }
   old.minutes = 5000
   const w = migrateWorld(old)
   expect(w.minutes).toBe(5000); expect(w.notes).toEqual([]); expect(w.populationLimit).toBe(0)
-  expect(w.characters[0]).toMatchObject({ id: 'pip', homeId: null, look: null, sheet: null, heard: [] })
+  expect(w.characters[0]).toMatchObject({ id: 'pip', homeId: null, look: null, sheet: null, talk: [] })
+})
+
+// Review Focus 2
+test('a stage 3 world with something heard shows it once more as new', () => {
+  const w = createWorld(1); const c = character(w, PIP_ID) as any
+  delete c.talk; c.heard = [{ from: 'Mo', text: 'Hi', minute: w.minutes, toYou: true }]
+  migrateWorld(w)
+  expect(observe(w, PIP_ID).conversation).toEqual(['Mo said to you: "Hi" (new)']); expect('heard' in character(w, PIP_ID)).toBe(false)
+})
+test('speech events are marked, and old ones are not', () => {
+  const w = createWorld(1); addEvent(w, 'x'); addEvent(w, 'y', true)
+  expect(w.events.map((e) => e.speech)).toEqual([undefined, true])
 })
 
 // Review Focus 3 (stage 3)

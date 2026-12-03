@@ -18,7 +18,7 @@ test('Pip brings an inhabitant to life in a home with room', () => {
   const r = create(sheet)
   expect(r.success).toBe(true); expect(r.message).toBe('Mo blinks awake at Burrow and looks at you.')
   const mo = character(w, r.created!)
-  expect(mo).toMatchObject({ tier: 'inhabitant', name: 'Mo', homeId: burrow.id, at: burrow.at, look: { colour: 'blue', mark: 'antennae' }, asleep: false, heard: [] })
+  expect(mo).toMatchObject({ tier: 'inhabitant', name: 'Mo', homeId: burrow.id, at: burrow.at, look: { colour: 'blue', mark: 'antennae' }, asleep: false, talk: [] })
   expect(mo.sheet).toEqual({ name: 'Mo', you: 'a moth', core: 'Mo is shy and notices everything.', traits: ['shy', 'watchful'], values: ['quiet'], fears: ['loud noises'] })
   expect(r.leaves).toContainEqual({ characterId: PIP_ID, text: 'I made Mo. They live at Burrow.', kind: 'person' })
   expect(r.leaves).toContainEqual({ characterId: mo.id, text: 'I opened my eyes at Burrow, and Pip was there.', kind: 'moment' })

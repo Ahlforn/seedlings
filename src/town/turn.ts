@@ -14,6 +14,7 @@ import type { ModelClient, ModelReply } from '../model/client.ts'
 import type { Act, World } from '../shared/types.ts'
 import type { Store } from '../store/store.ts'
 import { clockOf } from '../world/clock.ts'
+import { markRead } from '../world/talk.ts'
 import { actAny, manifest, observe } from '../world/seam.ts'
 import type { ActResult } from '../world/seam.ts'
 import { character } from '../world/world.ts'
@@ -80,6 +81,8 @@ async function perform(deps: TownDeps, characterId: string, move: Act): Promise<
   const belief = beliefFor(result)
   if (belief) store.bumpBelief(characterId, belief.key, belief.text)
   for (const left of result.leaves) store.addMemory({ ...left, sinceMinutes: world.minutes })
+  // Every line said aloud is recorded here once, whether it came from a first move or a queued one.
+  if (result.spoken) store.addLine({ speakerId: characterId, speaker: c.name, toId: result.spoken.toId, hearers: result.spoken.hearers, text: result.spoken.text, place: result.spoken.place, minute: world.minutes, realTs: deps.now() })
   return {
     result,
     wentToSleep: !wasAsleep && c.asleep,
@@ -115,8 +118,8 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
     decision = readDecision(reply.text)
   }
   decision ??= WAIT
-  // What was heard has now been seen; it stays only if the model could not be asked.
-  c.heard = []
+  // The thread has now been seen; its lines stay new only if the model could not be asked.
+  markRead(c)
 
   store.touchMemories(recalled.map((memory) => memory.id), world.minutes)
   const [first, ...rest] = decision.moves

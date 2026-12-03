@@ -63,6 +63,9 @@ export type OwnerEvent = { kind: string; settings: string; realTs: number; ok: b
 /** Whose spending to count, by character id. */
 export type SpendPool = { only: string } | { except: string }
 
+/** One thing said aloud, recorded once: who said it, to whom, who heard it, where and when. */
+export type SpokenLine = { speakerId: string; speaker: string; toId: string | null; hearers: string[]; text: string; place: string; minute: number; realTs: number }
+
 export type Store = {
   saveWorld(w: World): void
   loadWorld(): World | null
@@ -109,6 +112,9 @@ export type Store = {
   addPicture(p: Picture): void
   /** newest first */
   gallery(limit: number): Picture[]
+  addLine(l: SpokenLine): void
+  /** what they said or heard from that minute on, oldest first */
+  linesOf(characterId: string, fromMinute: number): SpokenLine[]
   getFlag(key: string): string | null
   setFlag(key: string, value: string | null): void
   close(): void
@@ -162,6 +168,11 @@ create table if not exists pictures (
   id text primary key, placeId text not null, byId text not null, byName text not null, title text not null,
   mood text not null, description text not null, minute real not null, shapes text not null
 );
+create table if not exists lines (
+  id integer primary key autoincrement, speakerId text not null, speaker text not null, toId text,
+  hearers text not null, text text not null, place text not null, minute real not null, realTs integer not null
+);
+create index if not exists lines_by_minute on lines (minute);
 `
 
 const TURN_COLUMNS =
@@ -215,6 +226,9 @@ export function openStore(path: string): Store {
   const recentFinds = db.prepare("select characterId, realTs, worldMinutes, kind, words, outcome, title from lookups where outcome = 'found' and kind = 'topic' order by id desc limit ?")
   const addPicture = db.prepare('insert into pictures (id, placeId, byId, byName, title, mood, description, minute, shapes) values (?, ?, ?, ?, ?, ?, ?, ?, ?)')
   const gallery = db.prepare('select * from pictures order by rowid desc limit ?')
+  const addLine = db.prepare('insert into lines (speakerId, speaker, toId, hearers, text, place, minute, realTs) values (@speakerId, @speaker, @toId, @hearers, @text, @place, @minute, @realTs)')
+  // json_each so that an id is matched whole: c1 is not c17.
+  const linesOf = db.prepare('select * from lines where minute >= ? and (speakerId = ? or exists (select 1 from json_each(hearers) where value = ?)) order by minute, id')
   const getFlag = db.prepare('select value from flags where key = ?')
   const setFlag = db.prepare('insert into flags (key, value) values (?, ?) on conflict (key) do update set value = excluded.value')
   const clearFlag = db.prepare('delete from flags where key = ?')
@@ -265,6 +279,9 @@ export function openStore(path: string): Store {
     addPicture: (p) => { addPicture.run(p.id, p.placeId, p.by, p.byName, p.title, p.mood, p.description, p.minute, JSON.stringify(p.shapes)) },
     gallery: (limit) => (gallery.all(limit) as { id: string; placeId: string; byId: string; byName: string; title: string; mood: Picture['mood']; description: string; minute: number; shapes: string }[])
       .map((row) => ({ id: row.id, placeId: row.placeId, by: row.byId, byName: row.byName, title: row.title, mood: row.mood, description: row.description, minute: row.minute, shapes: JSON.parse(row.shapes) as Picture['shapes'] })),
+    addLine: (l) => { addLine.run({ ...l, hearers: JSON.stringify(l.hearers) }) },
+    linesOf: (characterId, fromMinute) => (linesOf.all(fromMinute, characterId, characterId) as (Omit<SpokenLine, 'hearers'> & { hearers: string; id: number })[])
+      .map(({ id: _id, ...row }) => ({ ...row, hearers: JSON.parse(row.hearers) as string[] })),
     getFlag: (key) => (getFlag.get(key) as { value: string } | undefined)?.value ?? null,
     setFlag: (key, value) => { if (value === null) clearFlag.run(key); else setFlag.run(key, value) },
     close: () => { db.close() },

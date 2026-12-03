@@ -64,7 +64,7 @@ export function whatISee(o: Observation, recalled: Memory[], beliefs: Belief[], 
   if (o.here.length) sections.push(`HERE:\n${list(o.here)}`)
   if (o.home) sections.push(`YOUR HOME: ${o.home}`)
   if (o.people.length) sections.push(`WHO IS AROUND:\n${list(o.people)}`)
-  if (o.heard.length) sections.push(`YOU HEARD:\n${list(o.heard)}`)
+  if (o.conversation.length) sections.push(`THE CONVERSATION:\n${list(o.conversation)}`)
   if (o.notes.length) sections.push(`NOTES HERE:\n${list(o.notes)}`)
   if (o.recentEvents.length) sections.push(`EARLIER:\n${list(o.recentEvents)}`)
   if (recalled.length) sections.push(`YOU REMEMBER:\n${list(recalled.map((memory) => memory.text))}`)

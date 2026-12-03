@@ -61,3 +61,17 @@ test('spending can be counted for one character or everyone else', () => {
   expect(s.averageSpend(5, { only: 'pip' })).toBeCloseTo(0.5)
   expect(s.spendCount({ except: 'pip' })).toBe(2); expect(s.spendCount()).toBe(3)
 })
+
+const said = (over = {}) => ({ speakerId: 'c1', speaker: 'Pip', toId: null, hearers: ['c2'], text: 'hi', place: 'the pond', minute: 10, realTs: 5, ...over })
+test('a spoken line is found by its speaker and by each hearer, oldest first', () => {
+  const s = openStore(':memory:')
+  s.addLine(said({ minute: 20, text: 'second' })); s.addLine(said({ minute: 10, text: 'first', toId: 'c2' }))
+  expect(s.linesOf('c1', 0).map((l) => l.text)).toEqual(['first', 'second'])
+  expect(s.linesOf('c2', 0)[0]).toEqual(said({ minute: 10, text: 'first', toId: 'c2' }))
+  expect(s.linesOf('c2', 15).map((l) => l.text)).toEqual(['second']); expect(s.linesOf('nobody', 0)).toEqual([])
+})
+test('an id among the hearers is matched whole', () => {
+  const s = openStore(':memory:'); s.addLine(said({ hearers: ['c17', 'c2'] }))
+  expect(s.linesOf('c1', 0)).toHaveLength(1); expect(s.linesOf('c17', 0)).toHaveLength(1)
+  expect(s.linesOf('c7', 0)).toEqual([]); expect(s.linesOf('c', 0)).toEqual([])
+})

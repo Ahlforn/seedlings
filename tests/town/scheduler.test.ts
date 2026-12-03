@@ -194,7 +194,7 @@ test('someone spoken to answers sooner, but never within a minute of their last 
   expect(small(town)).toHaveLength(1)
   expect(d.budget.status('inhabitants').intervalMs).toBeGreaterThan(120_000)
   for (let i = 0; i < 5; i++) await tick(d, s)                         // Pip's second line comes about 30 s in
-  expect(mo.heard.at(-1)?.text ?? d.store.memories(mo.id).at(-1)!.text).toContain('Still there?')
+  expect(mo.talk.at(-1)?.text).toContain('Still there?')
   expect(small(town)).toHaveLength(1)                                  // 50 s after Mo's turn: not yet
   await tick(d, s); await tick(d, s)
   expect(small(town)).toHaveLength(2)                                  // a minute after: Mo answers
