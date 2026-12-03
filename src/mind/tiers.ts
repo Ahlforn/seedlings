@@ -15,8 +15,8 @@ export type MindSettings = {
 }
 
 export const MINDS: Record<Character['tier'], MindSettings> = {
-  origin: { memoriesRecalled: 5, mindShown: 3, memoryCap: 200, diaryEveryFewHours: true, pool: 'origin' },
-  inhabitant: { memoriesRecalled: 3, mindShown: 2, memoryCap: 60, diaryEveryFewHours: false, pool: 'inhabitants' },
+  origin: { memoriesRecalled: 6, mindShown: 3, memoryCap: 200, diaryEveryFewHours: true, pool: 'origin' },
+  inhabitant: { memoriesRecalled: 4, mindShown: 2, memoryCap: 60, diaryEveryFewHours: false, pool: 'inhabitants' },
 }
 
 /** Pip's own sheet, or the one Pip wrote. A hand-edited world may lack one; the stand-in is deliberately plain. */

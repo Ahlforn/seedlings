@@ -11,24 +11,50 @@ const words = (text: string) => new Set(text.toLowerCase().match(/[a-z]{4,}/g) ?
 
 const newestFirst = (a: Memory, b: Memory) => b.sinceMinutes - a.sinceMinutes || b.id - a.id
 
+/** A memory that came to mind within this many minutes counts for a quarter, so the same few do not return every turn. */
+const REST_MINUTES = 360
+const DAY = 1440
+const PROTECTED_MINUTES = 3 * DAY
+
+/** Who spoke to me in the conversation. "You said …" is me, and names nobody. */
+function speakers(conversation: string[]): string[] {
+  const names = conversation.map((line) => /^(.+?) said\b/.exec(line)?.[1]).filter((name): name is string => !!name && name !== 'You')
+  return [...new Set(names)]
+}
+
+/** Whole name, or a word of it with at least three letters, as a whole word in the memory. */
+function namesAnyone(text: string, names: string[]): boolean {
+  const lower = text.toLowerCase()
+  const has = (needle: string) => new RegExp(`(^|[^a-z])${needle.replace(/[^a-z0-9 ]/g, '')}([^a-z]|$)`).test(lower)
+  return names.some((name) => {
+    const whole = name.toLowerCase()
+    return has(whole) || whole.split(/\s+/).some((part) => part.length >= 3 && has(part))
+  })
+}
+
 /**
- * Picks the memories most likely to matter here. Sharing words with the scene counts for most;
- * strength counts on a log scale, so a memory recalled for weeks cannot crowd out everything else;
- * and some places always go to the most recent memories, so new ones get a chance to take hold.
+ * Picks the memories most likely to matter here, and how many words each shares with the scene.
+ * Sharing words counts for most; strength counts on a log scale up to five, so a memory recalled for weeks
+ * cannot crowd out everything else; a memory that came to mind in the last six hours gives way unless it
+ * names someone who is talking to me; and two places always go to the newest, so new ones get a chance to take hold.
  */
-export function recall(memories: Memory[], o: Observation, n: number): Memory[] {
-  const scene = words([o.room, o.body, ...o.recentEvents, ...o.people, ...o.conversation, ...o.notes, ...o.here].join(' '))
+export function recall(memories: Memory[], o: Observation, n: number, now: number): { memory: Memory; shared: number }[] {
+  const scene = words([o.room, o.body, ...o.people, ...o.conversation, ...o.notes, ...o.here].join(' '))
+  const talking = speakers(o.conversation)
   const scored = memories.map((memory) => {
     let shared = 0
     for (const word of words(memory.text)) if (scene.has(word)) shared++
-    return { memory, score: (1 + 2 * shared) * (1 + Math.log2(Math.max(1, memory.strength))) }
+    const rested = memory.lastRecalledMinutes > 0 && now - memory.lastRecalledMinutes <= REST_MINUTES && !namesAnyone(memory.text, talking)
+    const score = (1 + 2 * shared) * (1 + Math.log2(Math.min(5, Math.max(1, memory.strength)))) * (rested ? 0.25 : 1)
+    return { memory, shared, score }
   })
   scored.sort((a, b) => b.score - a.score || newestFirst(a.memory, b.memory))
 
   const reserved = Math.min(RECENT_PLACES, Math.floor(n / 2))
-  const picked = scored.slice(0, n - reserved).map((entry) => entry.memory)
-  const recent = [...memories].sort(newestFirst).filter((memory) => !picked.includes(memory))
-  return [...picked, ...recent.slice(0, n - picked.length)]
+  const picked = scored.slice(0, n - reserved)
+  const taken = new Set(picked.map((entry) => entry.memory))
+  const recent = scored.filter((entry) => !taken.has(entry.memory)).sort((a, b) => newestFirst(a.memory, b.memory))
+  return [...picked, ...recent.slice(0, n - picked.length)].map(({ memory, shared }) => ({ memory, shared }))
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -42,11 +68,26 @@ export function beliefFor(result: ActResult): { key: string; text: string } | nu
   return null
 }
 
-/** Memories that came to mind today grow stronger; beyond the cap, the weakest and oldest are let go. */
-export function tidyMemories(store: Store, characterId: string, recalledToday: number[], cap: number): void {
-  store.strengthen(recalledToday)
+/**
+ * At bedtime, memories that truly matched in the last day grow stronger; the others lose a point for every five days
+ * without a match (a stage 3 memory counts from when it began). Beyond the cap the weakest go, then the longest
+ * unrecalled, and nothing under three days old is touched. A strength saved above five from stage 3 comes down
+ * only when the memory is strengthened or weakened.
+ */
+export function tidyMemories(store: Store, characterId: string, now: number, cap: number): void {
+  const matched: number[] = []
+  const fading: number[] = []
+  for (const memory of store.memories(characterId)) {
+    if (memory.lastMatchedMinutes > 0 && memory.lastMatchedMinutes > now - DAY) { matched.push(memory.id); continue }
+    const days = Math.floor((now - Math.max(memory.lastMatchedMinutes, memory.sinceMinutes)) / DAY)
+    if (days > 0 && days % 5 === 0) fading.push(memory.id)
+  }
+  store.strengthen(matched)
+  store.weaken(fading)
   const all = store.memories(characterId)
-  if (all.length <= cap) return
-  const weakestFirst = [...all].sort((a, b) => a.strength - b.strength || a.sinceMinutes - b.sinceMinutes)
-  store.dropMemories(weakestFirst.slice(0, all.length - cap).map((memory) => memory.id))
+  const droppable = all.filter((memory) => memory.sinceMinutes <= now - PROTECTED_MINUTES)
+  const excess = all.length - cap
+  if (excess <= 0) return
+  droppable.sort((a, b) => a.strength - b.strength || a.lastRecalledMinutes - b.lastRecalledMinutes || a.sinceMinutes - b.sinceMinutes)
+  store.dropMemories(droppable.slice(0, excess).map((memory) => memory.id))
 }

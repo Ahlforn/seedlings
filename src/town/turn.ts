@@ -90,7 +90,7 @@ async function perform(deps: TownDeps, characterId: string, move: Act): Promise<
   const finishedBefore = finishedCount(world)
   const result = await actAny(world, characterId, move, deps.services)
   const belief = beliefFor(result)
-  if (belief) store.bumpBelief(characterId, belief.key, belief.text)
+  if (belief) store.bumpBelief(characterId, belief.key, belief.text, world.minutes)
   for (const left of result.leaves) store.addMemory({ ...left, sinceMinutes: world.minutes })
   // Every line said aloud is recorded here once, whether it came from a first move or a queued one.
   if (result.spoken) store.addLine({ speakerId: characterId, speaker: c.name, toId: result.spoken.toId, hearers: result.spoken.hearers, text: result.spoken.text, place: result.spoken.place, minute: world.minutes, realTs: deps.now() })
@@ -109,10 +109,10 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
   const mind = MINDS[c.tier]
   const modelName = modelFor(c, config)
   const observation = observe(world, characterId)
-  const recalled = recall(store.memories(characterId), observation, mind.memoriesRecalled)
+  const recalled = recall(store.memories(characterId), observation, mind.memoriesRecalled, world.minutes)
   const system = systemPrompt(manifest(c.tier), observation, sheetFor(c))
   const did = justDid(store, characterId)
-  const user = whatISee(observation, recalled, store.beliefs(characterId).filter((belief) => !belief.key.endsWith(':wrong')), store.openMindItems(characterId).slice(0, mind.mindShown), did)
+  const user = whatISee(observation, recalled.map((r) => r.memory), store.beliefs(characterId).filter((belief) => !belief.key.endsWith(':wrong')), store.openMindItems(characterId).slice(0, mind.mindShown), did)
 
   // Written before asking: if the database cannot be written, the model is never called,
   // so no request can go unrecorded.
@@ -133,7 +133,8 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
   // The thread has now been seen; its lines stay new only if the model could not be asked.
   markRead(c)
 
-  store.touchMemories(recalled.map((memory) => memory.id), world.minutes)
+  store.touchMemories(recalled.map((r) => r.memory.id), world.minutes)
+  store.matchMemories(recalled.filter((r) => r.shared >= 2).map((r) => r.memory.id), world.minutes)
   const [first, ...rest] = decision.moves
   const done = await perform(deps, characterId, first)
   c.queue = done.result.success ? rest : []
@@ -241,10 +242,8 @@ export async function runReflection(deps: TownDeps, characterId: string, endOfDa
   store.closeMindItems(store.openMindItems(characterId).slice(MIND_CAP).map((item) => item.id))
 
   if (endOfDay) {
-    const recalledToday = store.memories(characterId)
-      .filter((memory) => memory.recalled > 0 && memory.lastRecalledMinutes > world.minutes - DAY_MINUTES)
-      .map((memory) => memory.id)
-    tidyMemories(store, characterId, recalledToday, mind.memoryCap)
+    tidyMemories(store, characterId, world.minutes, mind.memoryCap)
+    store.fadeBeliefs(characterId, world.minutes - DAY_MINUTES)
   }
   return diaryId
 }

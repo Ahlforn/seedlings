@@ -1,4 +1,8 @@
-import { openStore } from '../../src/store/store.ts'
+import Database from 'better-sqlite3'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openStore, ensureColumn } from '../../src/store/store.ts'
 import { createWorld } from '../../src/world/world.ts'
 
 const turn = (over = {}) => ({ characterId: 'pip', kind: 'turn' as const, realTs: 1, worldMinutes: 400,
@@ -26,7 +30,7 @@ test('memories are touched, strengthened and dropped', () => {
 })
 test('beliefs gather evidence', () => {
   const s = openStore(':memory:')
-  s.bumpBelief('pip', 'eat:lifts', 'Eating lifts me.'); s.bumpBelief('pip', 'eat:lifts', 'Eating lifts me.')
+  s.bumpBelief('pip', 'eat:lifts', 'Eating lifts me.', 5); s.bumpBelief('pip', 'eat:lifts', 'Eating lifts me.', 6)
   expect(s.beliefs('pip')).toEqual([{ characterId: 'pip', key: 'eat:lifts', text: 'Eating lifts me.', evidence: 2 }])
 })
 test('mind items open and close', () => {
@@ -74,4 +78,44 @@ test('an id among the hearers is matched whole', () => {
   const s = openStore(':memory:'); s.addLine(said({ hearers: ['c17', 'c2'] }))
   expect(s.linesOf('c1', 0)).toHaveLength(1); expect(s.linesOf('c17', 0)).toHaveLength(1)
   expect(s.linesOf('c7', 0)).toEqual([]); expect(s.linesOf('c', 0)).toEqual([])
+})
+
+test('beliefs stop at twenty, fade when untouched for a day, and go at nothing', () => {
+  const s = openStore(':memory:')
+  for (let i = 0; i < 30; i++) s.bumpBelief('pip', 'k', 'K lifts me.', 10)
+  expect(s.beliefs('pip')[0].evidence).toBe(20)
+  s.fadeBeliefs('pip', 11); expect(s.beliefs('pip')[0].evidence).toBe(19)
+  s.fadeBeliefs('pip', 10); expect(s.beliefs('pip')[0].evidence).toBe(19)
+  s.bumpBelief('pip', 'one', 'One.', 1); s.fadeBeliefs('pip', 5)
+  expect(s.beliefs('pip').map((b) => b.key)).toEqual(['k'])
+})
+test('memories weaken, but never below one, and strength stops at five', () => {
+  const s = openStore(':memory:')
+  const id = s.addMemory({ characterId: 'pip', text: 'x', kind: 'fact', sinceMinutes: 0 })
+  for (let i = 0; i < 8; i++) s.strengthen([id])
+  expect(s.memories('pip')[0].strength).toBe(5)
+  for (let i = 0; i < 8; i++) s.weaken([id])
+  expect(s.memories('pip')[0].strength).toBe(1)
+  s.matchMemories([id], 700); expect(s.memories('pip')[0]).toMatchObject({ lastMatchedMinutes: 700, key: null })
+})
+test('ensureColumn is safe to repeat', () => {
+  const db = new Database(':memory:'); db.exec('create table t (a text)')
+  ensureColumn(db, 't', 'b', 'real not null default 0'); ensureColumn(db, 't', 'b', 'real not null default 0')
+  expect(db.prepare('pragma table_info(t)').all()).toHaveLength(2)
+})
+test('a database from stage 3 gains the new columns and keeps its rows', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'seedlings-')), 'old.db')
+  const old = new Database(path)
+  old.exec(`create table memories (id integer primary key autoincrement, characterId text not null, text text not null, kind text not null,
+    strength integer not null default 1, recalled integer not null default 0, sinceMinutes real not null, lastRecalledMinutes real not null default 0);
+    create table beliefs (characterId text not null, key text not null, text text not null, evidence integer not null, primary key (characterId, key));
+    insert into memories (characterId, text, kind, strength, sinceMinutes) values ('pip', 'old one', 'fact', 4, 30);
+    insert into beliefs values ('pip', 'k', 'K lifts me.', 3);`)
+  old.close()
+  for (const _ of [1, 2]) {    // reopening must not trip over the columns already there
+    const s = openStore(path)
+    expect(s.memories('pip')[0]).toMatchObject({ text: 'old one', strength: 4, sinceMinutes: 30, lastMatchedMinutes: 0, key: null })
+    expect(s.beliefs('pip')).toEqual([{ characterId: 'pip', key: 'k', text: 'K lifts me.', evidence: 3 }])
+  }
+  const s = openStore(path); s.bumpBelief('pip', 'k', 'K lifts me.', 50); expect(s.beliefs('pip')[0].evidence).toBe(4)
 })

@@ -1,3 +1,4 @@
+import { observe } from '../../src/world/seam.ts'
 import { advance, character, PIP_ID } from '../../src/world/world.ts'
 import { runTurn, runReflection, performQueued } from '../../src/town/turn.ts'
 import { ModelError } from '../../src/model/client.ts'
@@ -47,9 +48,19 @@ test('a move that is not on offer is refused, recorded, and does not crash', asy
   expect(d.store.beliefs(PIP_ID)).toEqual([])
 })
 test('saved beliefs that something keeps going wrong are not shown', async () => {
-  const d = deps(['{"do":[{"action":"wait","params":{}}]}']); d.store.bumpBelief(PIP_ID, 'saying something out loud:wrong', 'Saying something out loud keeps going wrong.')
+  const d = deps(['{"do":[{"action":"wait","params":{}}]}']); d.store.bumpBelief(PIP_ID, 'saying something out loud:wrong', 'Saying something out loud keeps going wrong.', 0)
   await runTurn(d, PIP_ID)
   expect(d.model.requests[0].user).not.toContain('keeps going wrong')
+})
+test('only a memory sharing two words with the scene counts as matched', async () => {
+  const d = deps([waitReply]); d.world.minutes = 5000
+  const o = observe(d.world, PIP_ID)
+  const near = d.store.addMemory({ characterId: PIP_ID, text: `${o.room} ${o.here.join(' ')}`.slice(0, 200), kind: 'fact', sinceMinutes: 0 })
+  const far = d.store.addMemory({ characterId: PIP_ID, text: 'zzzz qqqq', kind: 'fact', sinceMinutes: 1 })
+  await runTurn(d, PIP_ID)
+  const got = d.store.memories(PIP_ID)
+  expect(got.find((m) => m.id === far)!).toMatchObject({ recalled: 1, lastMatchedMinutes: 0 })
+  expect(got.find((m) => m.id === near)!.lastMatchedMinutes).toBe(5000)
 })
 test('a model failure records nothing and spends nothing', async () => {
   const d = deps([new ModelError('down')])
@@ -203,7 +214,7 @@ test('an inhabitant reflection uses its sheet and tidies to the smaller cap', as
   const sleep = '{"consider":"tired","do":[{"action":"sleep","params":{"target":"the hollow tree"}}],"because":"."}'
   const d = deps([sleep, '{"diary":"A quiet day.","memories":[],"mind":[],"done":[]}'])
   const mo = addInhabitant(d.world, 'Mo', { x: 1, y: 1 }); mo.sheet = moth; mo.body.tiredness = 0.8
-  for (let i = 0; i < 70; i++) d.store.addMemory({ characterId: mo.id, text: `thing ${i}`, kind: 'fact', sinceMinutes: i })
+  for (let i = 0; i < 70; i++) d.store.addMemory({ characterId: mo.id, text: `thing ${i}`, kind: 'fact', sinceMinutes: i - 10000 })
   await runTurn(d, mo.id)
   expect(await runReflection(d, mo.id, true)).not.toBeNull()
   expect(d.model.requests[1].model).toBe('glm-5.3-flash'); expect(d.model.requests[1].system).toContain('You are Mo, a moth')
