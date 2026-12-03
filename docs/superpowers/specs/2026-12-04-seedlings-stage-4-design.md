@@ -1,6 +1,6 @@
 # Seedlings stage 4: livelier minds, a stake for Pip, and a notice board
 
-Date: 2026-12-04. Status: awaiting approval.
+Date: 2026-12-04. Status: approved by the owner.
 
 This adds to `2026-11-17-seedlings-design.md` and `2026-11-18-seedlings-stage-3-design.md`, which stay the authority for everything they cover, except where this document says it changes them.
 
