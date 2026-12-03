@@ -179,8 +179,8 @@ It sits badly with you that eight others have no home.
 The last line is there only while someone other than Pip has no home. `start_building`'s site choices show the width that fits; a site that is too small is refused with the sites that would do. The glossary says a home has one bed for each floor. `offer_home` and `create_inhabitant` say why they are not on offer when the reason is beds.
 
 **Beds.**
-- A finished, open, unbroken home has one bed per floor. A resident's bed is theirs. Beds without a resident go to whoever comes first.
-- **Pip can claim a home** with a new move, `claim_home` (origin tier): a home with room, from anywhere on the plot. It becomes Pip's home as it would anyone's; claiming another gives up the first. Pip counts among a home's residents, and YOUR HOME is shown to Pip too. No mood change. **(call)** The hollow tree holds one sleeper.
+- A finished, open, unbroken home has one bed per floor. A resident's bed is theirs. Beds without a resident go to whoever comes first. The hollow tree holds one sleeper.
+- **Pip can claim a home** with a new move, `claim_home` (origin tier): a home with room, from anywhere on the plot. It becomes Pip's home as it would anyone's; claiming another gives up the first. Pip counts among a home's residents, and YOUR HOME is shown to Pip too. No mood change. **(call)**
 - `sleep` offers the places with a bed this character may use, and always "the open ground", so nobody is ever stuck. A place whose bed is gone by the time they arrive: they sleep in the open beside it and are told why. A move that worked, not a refusal.
 - The world records where each sleeper is.
 - **Sleeping in the open:** rest returns at two thirds of the pace, half while it rains hard or storms. Waking lowers mood by 0.05 instead of raising it, by 0.15 if it rained hard or stormed at any time in that sleep, and leaves one memory per character, renewed in place each time ("I have slept in the open three nights now, the last in a storm."), so it cannot crowd out the rest. **(call: the numbers)** They still always wake rested, only later.
