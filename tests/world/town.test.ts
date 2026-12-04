@@ -70,9 +70,9 @@ test('who slept out last night is told all day, and till six the day after', () 
   const told = (day: number, hour: number) => { w.minutes = (day - 1) * 1440 + hour * 60; return line(w, 'Slept') }
   expect(told(2, 7)).toBe('Slept in the open last night: you, Mo'); expect(told(2, 23)).toBeDefined()
   expect(told(3, 5)).toBeDefined(); expect(told(3, 6)).toBeUndefined()
-  // Out again tonight: not told until waking. In a bed tonight: still told.
+  // Asleep again tonight, in the open or in a bed: last night was still spent out.
   told(3, 2); mo.asleep = true; mo.sleepsAt = OPEN
-  expect(line(w, 'Slept')).toBe('Slept in the open last night: you')
+  expect(line(w, 'Slept')).toBe('Slept in the open last night: you, Mo')
   mo.sleepsAt = w.features.find((f) => f.kind === 'hollow_tree')!.id
   expect(line(w, 'Slept')).toBe('Slept in the open last night: you, Mo')
 })
@@ -97,7 +97,15 @@ test('a site too small with nothing larger anywhere says so', () => {
   for (let x = 0; x < 24; x += 2) for (let y = 0; y < 24; y++) home(w, `Post ${x} ${y}`, { purpose: 'other', at: { x: x + 1, y } })
   const site = offered(w, 'start_building')!.params.site[0]
   expect(doing(w, 'start_building', { site, purpose: 'home', footprint: '2' }).message)
-    .toBe(`There is only room for a footprint of 1 at ${site}. Nowhere has room for 2.`)
+    .toBe(`There is only room for a footprint of 1 at ${site}. None of the places on offer has room for 2.`)
+})
+test('a site copied with what fits beside it is still the site', () => {
+  const w = tight()
+  for (const site of ['north of the pond (1 wide)', 'The middle of the plot (up to 3 wide).']) {
+    expect(doing(w, 'start_building', { site, purpose: 'other', name: site.slice(0, 5) }).success).toBe(true)
+  }
+  expect(w.buildings.map((b) => b.at)).toEqual([{ x: 11, y: 13 }, { x: 11, y: 12 }, { x: 12, y: 12 }])
+  expect(doing(tight(), 'start_building', { site: 'the moon (up to 3 wide)', purpose: 'other' }).message).toMatch(/^For site you gave "the moon \(up to 3 wide\)"\. Choose one of: /)
 })
 test('what fits is said beside the choices, which stay plain names', () => {
   const offer = offered(tight(), 'start_building')!
@@ -136,6 +144,11 @@ test("Pip's home has a bed for Pip, and is lost when pulled down", () => {
   doing(w, 'pull_down', { target: 'Snug' })
   expect(character(w, PIP_ID).homeId).toBeNull(); expect(line(w, 'No home:')).toBe('No home: you, Mo')
   expect(observe(w, PIP_ID).recentEvents).toContain('Pip no longer has a home')
+})
+test('a home Pip lives in is home to you, when Pip looks at it', () => {
+  const w = createWorld(1); const snug = home(w, 'Snug', { recipe: recipe(2) }); doing(w, 'claim_home', { home: 'Snug' }); const mo = housed(w, 'Mo', snug)
+  expect(doing(w, 'look_at', { target: 'Snug' }).message).toBe('Snug: a home. You built it. Home to you and Mo.')
+  expect(act(w, mo.id, { action: 'look_at', params: { target: 'Snug' } }).message).toBe('Snug: a home. Pip built it. Home to Pip and you.')
 })
 test('what is off the table for want of beds says so', () => {
   const w = createWorld(1); w.populationLimit = 3; const snug = home(w, 'Snug'); housed(w, 'Mo', snug)

@@ -256,7 +256,7 @@ test('a home tells an inhabitant who built it and who lives there', () => {
     recipe: { footprint: 1, floors: 1, wall: 'cream', roof: 'flat', roofColour: 'red', door: true, windows: 0, sign: '', extras: [] } })
   const mo = addInhabitant(w, 'Mo', { x: 2, y: 2 }); mo.homeId = 'b1'
   const r = act(w, mo.id, { action: 'look_at', params: { target: 'Burrow' } })
-  expect(r.message).toBe('Burrow: a snug home. Pip built it. Home to Mo.')
+  expect(r.message).toBe('Burrow: a snug home. Pip built it. Home to you.')
   expect(observe(w, mo.id).home).toBe('Your home is Burrow.')
   character(w, PIP_ID).busyUntil = 0
   expect(act(w, PIP_ID, { action: 'look_at', params: { target: 'Burrow' } }).message).toBe('Burrow: a snug home. You built it. Home to Mo.')

@@ -2,7 +2,7 @@
 
 import type { Building, Character, World } from '../shared/types.ts'
 import { andList } from '../shared/names.ts'
-import { inBed, numberWord } from './beds.ts'
+import { numberWord } from './beds.ts'
 import { clockOf } from './clock.ts'
 import { homeless, homesWithRoom, residents } from './people.ts'
 import { candidateSites, siteWords } from './sites.ts'
@@ -25,10 +25,10 @@ function homeWords(world: World, b: Building): string {
   ].filter(Boolean).join(', ')
 }
 
-/** Whoever woke in the open this calendar day, or the day before while that night is still the last one. Who is out there now has yet to wake. */
+/** Whoever woke in the open this calendar day, or the day before while that night is still the last one, asleep again or not. */
 function sleptOut(world: World): Character[] {
   const { day, hour } = clockOf(world.minutes)
-  return world.characters.filter((c) => (c.outDay === day || (hour < 6 && c.outDay === day - 1)) && !(c.asleep && !inBed(world, c)))
+  return world.characters.filter((c) => (c.outDay === day || (hour < 6 && c.outDay === day - 1)))
 }
 
 export function townLines(world: World): string[] {

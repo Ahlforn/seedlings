@@ -143,7 +143,7 @@ function things(world: World, c: Character): Thing[] {
   }
   for (const b of world.buildings) {
     const what = b.about || PURPOSE_WORDS[b.purpose]
-    const living = residents(world, b).map((r) => r.name)
+    const living = residents(world, b).map((r) => r === c ? 'you' : r.name)
     const maker = b.builtBy === 'nobody' ? 'Nobody you know built it.' : c.tier === 'origin' ? 'You built it.' : `${builder} built it.`
     const who = `${maker}${living.length ? ` Home to ${andList(living)}.` : ''}`
     const state = b.closed ? 'closed' : b.repairLeft > 0 ? 'broken' : what
@@ -397,7 +397,7 @@ const MOVES: MoveDef[] = [
       const wide = checked.recipe.footprint
       if (wide > site.maxFootprint) {
         const roomy = candidateSites(world).filter((s) => s.maxFootprint >= wide).map((s) => s.name)
-        const instead = roomy.length ? `These have room for ${wide}: ${roomy.join(', ')}.` : `Nowhere has room for ${wide}.`
+        const instead = roomy.length ? `These have room for ${wide}: ${roomy.join(', ')}.` : `None of the places on offer has room for ${wide}.`
         return { ok: false, reason: `There is only room for a footprint of ${site.maxFootprint} at ${site.name}. ${instead}` }
       }
       const name = uniqueBuildingName(world, cleanText(params.name ?? '', NAME_MAX), purpose)
@@ -804,6 +804,9 @@ function refuse(message: string, label: string): ActResult {
   return { success: false, message, moodDelta: 0, minutes: 0, label, ...NOTHING_LEFT }
 }
 
+/** A note in brackets at the end, and any stop after it. */
+const ANNOTATION = /\s*\([^)]*\)[\s.,;:!?]*$/
+
 /** The checks every move goes through: awake, free, allowed here, and given choices that are on offer. Returns the refusal, or the params with names made canonical. */
 function check(world: World, c: Character, spec: MoveSpec | undefined, offer: Offer | undefined, params: Record<string, string>, label: string): ActResult | { params: Record<string, string> } {
   if (c.asleep) return refuse('You are asleep.', label)
@@ -816,6 +819,12 @@ function check(world: World, c: Character, spec: MoveSpec | undefined, offer: Of
     const given = params[key]
     if (given === undefined && spec.params[key]?.optional) continue
     const found = given === undefined ? null : resolveName(String(given), choices)
+    // A choice may be shown with a note beside it, "north of the pond (1 wide)", and copied whole.
+    const bare = given === undefined || found?.ok ? null : resolveName(String(given).replace(ANNOTATION, ''), choices)
+    if (bare?.ok) {
+      resolved[key] = bare.name
+      continue
+    }
     if (found?.ok) {
       resolved[key] = found.name
       continue
