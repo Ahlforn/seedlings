@@ -4,7 +4,6 @@ import type { Memory, MemoryKind, MindItem, MindKind, SpokenLine, TurnRow } from
 import { clockOf } from '../world/clock.ts'
 import type { ActResult } from '../world/seam.ts'
 import { MEMORY_KINDS, MEMORY_MAX, isRecord, line, readJson } from './decision.ts'
-export { nearSame } from './memory.ts'
 import type { Decision } from './decision.ts'
 import { whoYouAre } from './prompt.ts'
 import type { Sheet } from './sheet.ts'
@@ -39,18 +38,21 @@ export function shouldReflect(i: {
   return i.minutesSinceLast >= 240 && i.turnsSinceLast >= 3
 }
 
+/** What a turn's moves came to; empty when the saved results cannot be read. */
+export const resultsOf = (turn: TurnRow): ActResult[] => (readJson(`{"r":${turn.results}}`) as { r?: ActResult[] } | null)?.r ?? []
+
 function describeTurn(turn: TurnRow): string {
   const decision = readJson(turn.decision) as Partial<Decision> | null
-  const results = (readJson(`{"r":${turn.results}}`) as { r?: ActResult[] } | null)?.r ?? []
+  const results = resultsOf(turn)
   const did = results.map((result) => (result.success ? result.label : `${result.label} (it did not work)`)).join(', then ')
   const happened = results.map((result) => result.message).join(' ')
   return `- ${clockOf(turn.worldMinutes).label} — you thought: ${decision?.consider || 'nothing in particular'} — you did: ${did || 'nothing'} — what happened: ${happened || 'nothing'}`
 }
 
-/** How a line reads to the one writing. Names are known only for those who spoke somewhere in the day. */
-function lineWords(l: SpokenLine, characterId: string, names: Map<string, string>): string {
+/** How a line reads to the one writing. */
+function lineWords(l: SpokenLine, characterId: string, names: Record<string, string>): string {
   const who = l.speakerId === characterId ? 'You' : l.speaker
-  const toName = l.toId === characterId ? 'you' : l.toId ? names.get(l.toId) : undefined
+  const toName = l.toId === characterId ? 'you' : l.toId ? names[l.toId] : undefined
   return `- ${who} said${toName ? ` to ${toName}` : ''}: "${l.text}"`
 }
 
@@ -64,6 +66,8 @@ export function reflectionPrompt(i: {
   lines: SpokenLine[]
   known: Memory[]
   characterId: string
+  /** id to name, for naming whom a line was said to; speakers in the lines fill any gap */
+  names?: Record<string, string>
   endOfDay: boolean
 }): { system: string; user: string } {
   const bedtimeReply = i.endOfDay ? ', "replaced": [ids of memories listed below that are now said better or no longer true]' : ''
@@ -86,7 +90,7 @@ At most ${i.endOfDay ? MAX_BEDTIME_MEMORIES : MAX_ITEMS} memories and three new 
   if (earlier) sections.push(`Earlier in the day you also did: ${earlier}.`)
   if (i.open.length) sections.push(`ON YOUR MIND:\n${i.open.map((item) => `- [${item.id}] ${item.kind}: ${item.text}`).join('\n')}`)
   if (i.endOfDay && i.lines.length) {
-    const names = new Map(i.lines.map((l) => [l.speakerId, l.speaker]))
+    const names = { ...Object.fromEntries(i.lines.map((l) => [l.speakerId, l.speaker])), ...i.names }
     sections.push(`WHAT WAS SAID TODAY:\n${i.lines.map((l) => lineWords(l, i.characterId, names)).join('\n')}`)
   }
   if (i.endOfDay && i.known.length) sections.push(`WHAT YOU ALREADY KNOW:\n${i.known.map((m) => `- [${m.id}] ${m.kind}: ${m.text}`).join('\n')}`)

@@ -32,11 +32,17 @@ export function chooseLines(lines: SpokenLine[], characterId: string, max: numbe
   return [...own, ...others].slice(0, max).sort((a, b) => a.line.minute - b.line.minute || a.index - b.index).map((entry) => entry.line)
 }
 
-/** The memories sharing words with the given text, those sharing most first, then the newest. */
-export function touching(memories: Memory[], text: string, max: number): Memory[] {
-  const day = words(text)
-  const scored = memories.map((memory) => ({ memory, shared: [...words(memory.text)].filter((word) => day.has(word)).length }))
-  return scored.filter((entry) => entry.shared > 0).sort((a, b) => b.shared - a.shared || newestFirst(a.memory, b.memory)).slice(0, max).map((entry) => entry.memory)
+/** The memories of one's own that touch the people and places of the day: those matching most of them first, then the strongest, then the newest. */
+export function touching(memories: Memory[], day: { people: string[]; places: string[] }, max: number): Memory[] {
+  const scored = memories.map((memory) => {
+    const text = memory.text.toLowerCase()
+    const people = day.people.filter((name) => namesAnyone(memory.text, [name])).length
+    const places = day.places.filter((place) => hasWord(text, place.toLowerCase()) || [...words(place)].some((word) => hasWord(text, word))).length
+    return { memory, matched: people + places }
+  })
+  return scored.filter((entry) => entry.matched > 0)
+    .sort((a, b) => b.matched - a.matched || b.memory.strength - a.memory.strength || newestFirst(a.memory, b.memory))
+    .slice(0, max).map((entry) => entry.memory)
 }
 
 const newestFirst = (a: Memory, b: Memory) => b.sinceMinutes - a.sinceMinutes || b.id - a.id
@@ -55,13 +61,14 @@ function speakers(conversation: string[]): string[] {
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+const hasWord = (lower: string, needle: string) => needle !== '' && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(needle)}(?![\\p{L}\\p{N}])`, 'u').test(lower)
+
 /** Whole name, or a word of it with at least three letters, as a whole word in the memory. */
 function namesAnyone(text: string, names: string[]): boolean {
   const lower = text.toLowerCase()
-  const has = (needle: string) => needle !== '' && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(needle)}(?![\\p{L}\\p{N}])`, 'u').test(lower)
   return names.some((name) => {
     const whole = name.toLowerCase()
-    return has(whole) || whole.split(/\s+/).some((part) => part.length >= 3 && has(part))
+    return hasWord(lower, whole) || whole.split(/\s+/).some((part) => part.length >= 3 && hasWord(lower, part))
   })
 }
 

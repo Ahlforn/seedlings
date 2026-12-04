@@ -7,16 +7,16 @@ import { WAIT, readDecision, readJson } from '../mind/decision.ts'
 import type { Decision } from '../mind/decision.ts'
 import { beliefFor, chooseLines, nearSame, recall, tidyMemories, touching } from '../mind/memory.ts'
 import { systemPrompt, whatISee } from '../mind/prompt.ts'
-import { readReflection, reflectionPrompt } from '../mind/reflect.ts'
+import { readReflection, reflectionPrompt, resultsOf } from '../mind/reflect.ts'
 import { MINDS, modelFor, sheetFor } from '../mind/tiers.ts'
 import { ModelError } from '../model/client.ts'
 import type { ModelClient, ModelReply } from '../model/client.ts'
 import type { Act, World } from '../shared/types.ts'
-import type { Store } from '../store/store.ts'
+import type { SpokenLine, Store } from '../store/store.ts'
 import { clockOf } from '../world/clock.ts'
 import { markRead } from '../world/talk.ts'
 import { actAny, manifest, observe } from '../world/seam.ts'
-import type { ActResult } from '../world/seam.ts'
+import type { ActResult, Observation } from '../world/seam.ts'
 import { character } from '../world/world.ts'
 
 export type TownDeps = {
@@ -198,6 +198,31 @@ export async function performQueued(deps: TownDeps, characterId: string): Promis
   return outcomeOf(c.queueTurn, done)
 }
 
+/** Near enough to talk to: in arm's reach or a few steps away. */
+const NEAR = /^[^,]+, (in arm's reach|a few steps away)/
+
+/**
+ * The people and places of the day: everyone spoken to or by, everyone who was near on a turn, and the places of the
+ * lines and of what was done. Whoever is writing is left out.
+ */
+function dayOf(store: Store, characterId: string, lines: SpokenLine[], names: Record<string, string>, from: number): { people: string[]; places: string[] } {
+  const people = new Set<string>()
+  const places = new Set<string>()
+  for (const l of lines) {
+    for (const id of [l.speakerId, l.toId]) if (id && id !== characterId && names[id]) people.add(names[id])
+    if (l.place) places.add(l.place)
+  }
+  for (const turn of store.turnsSince(characterId, from)) {
+    const seen = readJson(turn.observation) as Partial<Observation> | null
+    for (const person of seen?.people ?? []) if (NEAR.test(person)) people.add(person.slice(0, person.indexOf(',')))
+    for (const thing of seen?.here ?? []) places.add(thing)
+    const decision = readJson(turn.decision) as Partial<Decision> | null
+    for (const move of decision?.moves ?? []) if (typeof move.params?.target === 'string') places.add(move.params.target)
+  }
+  const own = names[characterId]?.toLowerCase()
+  return { people: [...people].filter((name) => name.toLowerCase() !== own), places: [...places] }
+}
+
 /** Writes a diary entry about the turns since the last one. Null when there is nothing new or the reply is unreadable. */
 export async function runReflection(deps: TownDeps, characterId: string, endOfDay: boolean): Promise<number | null> {
   const { world, store, model, budget, config } = deps
@@ -210,17 +235,22 @@ export async function runReflection(deps: TownDeps, characterId: string, endOfDa
   const turns = unseen.slice(-REFLECTION_TURNS)
 
   const open = store.openMindItems(characterId)
-  const earlier: Record<string, number> = {}
-  for (const turn of unseen.slice(0, unseen.length - turns.length)) {
-    for (const result of (readJson(`{"r":${turn.results}}`) as { r?: ActResult[] } | null)?.r ?? []) earlier[result.label] = (earlier[result.label] ?? 0) + 1
-  }
   const lastBedtime = Number(store.getFlag(bedtimeFlag(characterId)) ?? NaN)
-  const linesFrom = Number.isNaN(lastBedtime) ? world.minutes - DAY_MINUTES : lastBedtime
-  const lines = endOfDay ? chooseLines(store.linesOf(characterId, linesFrom), characterId, BEDTIME_LINES) : []
-  const day = [...lines.map((l) => `${l.speaker} ${l.place} ${l.text}`), ...turns.map((t) => `${t.observation} ${t.results}`)].join(' ')
-  const known = endOfDay ? touching(store.memories(characterId), day, KNOWN_SHOWN) : []
+  const dayFrom = Number.isNaN(lastBedtime) ? world.minutes - DAY_MINUTES : lastBedtime
+  const names = Object.fromEntries(world.characters.map((other) => [other.id, other.name]))
+  const allLines = endOfDay ? store.linesOf(characterId, dayFrom) : []
+  const lines = chooseLines(allLines, characterId, BEDTIME_LINES)
+  // What the day held beyond the twelve turns shown, counted even if an earlier entry already saw it.
+  const earlier: Record<string, number> = {}
+  const shownIds = new Set(turns.map((turn) => turn.id))
+  if (endOfDay) {
+    for (const turn of store.turnsSince(characterId, dayFrom).filter((turn) => !shownIds.has(turn.id))) {
+      for (const result of resultsOf(turn)) if (result.success) earlier[result.label] = (earlier[result.label] ?? 0) + 1
+    }
+  }
+  const known = endOfDay ? touching(store.memories(characterId), dayOf(store, characterId, allLines, names, dayFrom), KNOWN_SHOWN) : []
   store.setFlag(CALL_FLAG, String(deps.now()))
-  const prompt = reflectionPrompt({ sheet: sheetFor(c), clock: clockOf(world.minutes).label, turns, earlier, open, lines, known, characterId, endOfDay })
+  const prompt = reflectionPrompt({ sheet: sheetFor(c), clock: clockOf(world.minutes).label, turns, earlier, open, lines, known, characterId, names, endOfDay })
   const reply = await model.complete({ model: modelName, system: prompt.system, user: prompt.user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: config.reasoningEffort })
   budget.record(characterId, reply.usage)
   refuseIfCutOff(reply)
@@ -262,7 +292,7 @@ export async function runReflection(deps: TownDeps, characterId: string, endOfDa
     store.keepMindItem(id, open.find((item) => item.id === id)!.text, world.minutes)
   }
   for (const item of reflection.mind) {
-    const same = store.openMindItems(characterId).find((old) => old.kind === item.kind && nearSame(old.text, item.text))
+    const same = store.openMindItems(characterId).find((old) => nearSame(old.text, item.text))
     if (same) store.keepMindItem(same.id, item.text, world.minutes)
     else store.addMindItem({ characterId, ...item, sinceMinutes: world.minutes })
   }

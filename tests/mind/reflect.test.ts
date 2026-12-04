@@ -1,5 +1,5 @@
-import { readReflection, shouldReflect, reflectionPrompt, nearSame } from '../../src/mind/reflect.ts'
-import { chooseLines } from '../../src/mind/memory.ts'
+import { readReflection, shouldReflect, reflectionPrompt } from '../../src/mind/reflect.ts'
+import { chooseLines, nearSame } from '../../src/mind/memory.ts'
 import { PIP_SHEET } from '../../src/mind/sheet.ts'
 
 test('when to reflect', () => {
@@ -66,4 +66,11 @@ test('nearly the same words count as the same', () => {
   expect(nearSame('Meet Mira at the well at first light', 'Meet Mira by the well at first light')).toBe(true)
   expect(nearSame('Meet Mira at the well', 'Build a roof over the pond')).toBe(false)
   expect(nearSame('go on', 'go on')).toBe(true); expect(nearSame('go on', 'to do')).toBe(false)
+})
+test('a line is told to whoever it was said to, even one who never speaks', () => {
+  const p = reflectionPrompt({ ...base, endOfDay: true, names: { erin: 'Erin', fen: 'Fen' },
+    lines: [said({ toId: 'erin', hearers: ['erin'] }), said({ speakerId: 'mo', speaker: 'Mo', toId: 'fen', hearers: ['fen', 'pip'], text: 'Hi', minute: 11 })] })
+  expect(p.user).toContain('- You said to Erin: "Hello"\n- Mo said to Fen: "Hi"')
+  const bare = reflectionPrompt({ ...base, endOfDay: true, lines: [said({ toId: 'erin' })] })
+  expect(bare.user).toContain('- You said: "Hello"')
 })

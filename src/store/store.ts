@@ -42,7 +42,7 @@ export type Memory = {
 }
 export type Belief = { characterId: string; key: string; text: string; evidence: number }
 /** keptMinutes is when it was last put on the mind or said again; it lapses five days after that. */
-export type MindItem = { id: number; characterId: string; kind: MindKind; text: string; sinceMinutes: number; keptMinutes: number }
+export type MindItem = { id: number; characterId: string; kind: MindKind; text: string; sinceMinutes: number; keptMinutes: number | null }
 export type DiaryEntry = {
   id: number
   characterId: string
@@ -81,6 +81,8 @@ export type Store = {
   setTurnResults(id: number, results: string): void
   /** kind 'turn' only, both ends included */
   turnsBetween(characterId: string, fromId: number, toId: number): TurnRow[]
+  /** the character's turns (not reflections) at or after a world minute, oldest first */
+  turnsSince(characterId: string, fromMinute: number): TurnRow[]
   /** kind 'turn' only, newest first */
   recentTurns(characterId: string, limit: number): TurnRow[]
   /** 0 when there is none */
@@ -230,6 +232,7 @@ export function openStore(path: string): Store {
   const addTurn = db.prepare(`insert into turns (${TURN_COLUMNS}) values (@${TURN_COLUMNS.split(', ').join(', @')})`)
   const getTurn = db.prepare('select * from turns where id = ?')
   const setTurnResults = db.prepare('update turns set results = ? where id = ?')
+  const turnsSince = db.prepare("select * from turns where characterId = ? and kind = 'turn' and worldMinutes >= ? order by id")
   const turnsBetween = db.prepare("select * from turns where characterId = ? and kind = 'turn' and id between ? and ? order by id")
   const recentTurns = db.prepare("select * from turns where characterId = ? and kind = 'turn' order by id desc limit ?")
   const lastTurnId = db.prepare("select coalesce(max(id), 0) as id from turns where characterId = ? and kind = 'turn'")
@@ -281,6 +284,7 @@ export function openStore(path: string): Store {
     addTurn: (t) => Number(addTurn.run(t).lastInsertRowid),
     getTurn: (id) => (getTurn.get(id) as TurnRow | undefined) ?? null,
     setTurnResults: (id, results) => { setTurnResults.run(results, id) },
+    turnsSince: (characterId, fromMinute) => turnsSince.all(characterId, fromMinute) as TurnRow[],
     turnsBetween: (characterId, fromId, toId) => turnsBetween.all(characterId, fromId, toId) as TurnRow[],
     recentTurns: (characterId, limit) => recentTurns.all(characterId, limit) as TurnRow[],
     lastTurnId: (characterId) => (lastTurnId.get(characterId) as { id: number }).id,

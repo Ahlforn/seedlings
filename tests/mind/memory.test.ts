@@ -155,7 +155,10 @@ test('a name is matched whole, with an apostrophe, and a name with no letters of
   expect(recall([rested('a.b hums'), other], o('A.B'), 1, 1001)[0].memory.id).toBe(1)
 })
 
-test('memories touching the day share words with it, most shared first, then newest', () => {
-  const got = touching([mem(1, 'the pond is cold', 1, 5), mem(2, 'a grey sky'), mem(3, 'cold pond water', 1, 9), mem(4, 'cold wind', 1, 8)], 'Pond and cold water', 2)
-  expect(got.map((m) => m.id)).toEqual([3, 1])
+test('memories touching the day name its people or places, most matched first, then strongest, then newest', () => {
+  const day = { people: ['Pip', 'Mo'], places: ['the pond'] }
+  const got = touching([mem(1, 'Pip is kind.'), mem(2, 'Mo owes me a fish.'), mem(3, 'a long wordy thing about weather and water and sky'), mem(4, 'Mo met Pip at the pond'),
+    mem(5, 'pond water is cold', 3), mem(6, 'Mopey days'), mem(7, 'Pip likes it', 1, 9)], day, 20)
+  expect(got.map((m) => m.id)).toEqual([4, 5, 7, 2, 1])
+  expect(touching([mem(1, 'Pip is kind.'), mem(2, 'Mo owes me a fish.')], day, 1)).toHaveLength(1)
 })

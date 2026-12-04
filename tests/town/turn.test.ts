@@ -311,9 +311,11 @@ test('ids that were not shown change nothing', async () => {
   const moMemory = d.store.addMemory({ characterId: mo.id, text: 'the pond is cold', kind: 'fact', sinceMinutes: 0 })
   const moMind = d.store.addMindItem({ characterId: mo.id, kind: 'want', text: 'a roof', sinceMinutes: 0 })
   d.store.addLine(line({ text: 'the pond' }))
-  const model = scriptedClient([waitReply, bedtime({ replaced: [moMemory, 99999, 'x'], done: [moMind, 99999, 'x'], still: [moMind, 99999, 'x'] })])
+  const grey = d.store.addMemory({ characterId: PIP_ID, text: 'grey and weather and sky', kind: 'fact', sinceMinutes: 0 })   // Pip's own, but not touching the day
+  const model = scriptedClient([waitReply, bedtime({ replaced: [moMemory, grey, 99999, 'x'], done: [moMind, 99999, 'x'], still: [moMind, 99999, 'x'] })])
   await runTurn({ ...d, model }, PIP_ID); await runReflection({ ...d, model }, PIP_ID, true)
   expect(d.store.memories(mo.id)).toHaveLength(1); expect(d.store.openMindItems(mo.id)).toHaveLength(1)
+  expect(d.store.memories(PIP_ID).map((m) => m.id)).toEqual([grey])
 })
 const entry = async (d: ReturnType<typeof deps>, minute: number, reply: string) => {
   d.world.minutes = minute
@@ -360,4 +362,29 @@ test('an unreadable bedtime answer changes nothing, and the next one looks at th
   const next = scriptedClient([waitReply, bedtime({})])
   await runTurn({ ...d, model: next }, PIP_ID); await runReflection({ ...d, model: next }, PIP_ID, true)
   expect(next.requests[1].user).not.toContain('early words'); expect(next.requests[1].user).toContain('newest words')
+})
+test('a bedtime entry is shown the memories that name the people of the day, not those that merely share words', async () => {
+  const d = deps([]); const mo = addInhabitant(d.world, 'Mo', character(d.world, PIP_ID).at); const erin = addInhabitant(d.world, 'Erin', character(d.world, PIP_ID).at)
+  for (const text of ['Mo owes me a fish.', 'Erin is kind.', 'Pip is kind.', 'a long wordy memory about weather and water and sky']) d.store.addMemory({ characterId: PIP_ID, text, kind: 'fact', sinceMinutes: 0 })
+  d.store.addLine(line({ speakerId: mo.id, speaker: 'Mo', toId: PIP_ID, hearers: [PIP_ID], text: 'fish', place: 'somewhere' }))
+  d.store.addLine(line({ toId: erin.id, hearers: [erin.id], text: 'hello', place: 'somewhere' }))
+  const model = scriptedClient([waitReply, bedtime({})])
+  await runTurn({ ...d, model }, PIP_ID); await runReflection({ ...d, model }, PIP_ID, true)
+  const user = model.requests[1].user
+  expect(user).toContain('Mo owes me a fish.'); expect(user).toContain('Erin is kind.')
+  expect(user).not.toContain('Pip is kind.'); expect(user).not.toContain('wordy')
+  expect(user).toContain('You said to Erin: "hello"')
+})
+test('what the day held beyond the turns shown is counted at bedtime only, even if a daytime entry saw it', async () => {
+  const d = deps([...Array(15).fill(waitReply), bedtime({}), waitReply, waitReply, bedtime({})])
+  for (let i = 0; i < 15; i++) { await runTurn(d, PIP_ID); advance(d.world, 30) }
+  await runReflection(d, PIP_ID, false)
+  expect(d.model.requests.at(-1)!.user).not.toContain('Earlier in the day')
+  await runTurn(d, PIP_ID); advance(d.world, 30); await runTurn(d, PIP_ID); await runReflection(d, PIP_ID, true)
+  expect(d.model.requests.at(-1)!.user).toContain('Earlier in the day you also did: staying still (15).')
+})
+test('a new item that says nearly the same renews an old one of another kind', async () => {
+  const d = deps([]); const old = d.store.addMindItem({ characterId: PIP_ID, kind: 'worry', text: 'Meet Mira at the well at first light', sinceMinutes: 0 })
+  await entry(d, 500, bedtime({ mind: [{ kind: 'promise', text: 'Meet Mira by the well at first light' }] }))
+  expect(d.store.openMindItems(PIP_ID).map((i) => i.id)).toEqual([old])
 })
