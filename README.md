@@ -4,7 +4,7 @@ A small town that lives on its own. Pip, a seedling driven by a language model, 
 plot, decides its own day, builds buildings from a kit, brings inhabitants to life to live in them,
 remembers, and keeps a diary. You watch on a private isometric web page; nobody tells anyone what to do.
 
-This is stage 3 (owner events and facilities). The design is in `docs/superpowers/specs/`, the build plan in
+This is stage 4 (livelier minds, a stake for Pip, and a notice board). The design is in `docs/superpowers/specs/`, the build plan in
 `docs/superpowers/plans/`.
 
 ## Run it
@@ -73,10 +73,79 @@ All settings are environment variables, read from `.env` when present.
 | `SEEDLINGS_PERIOD_START_DAY` | `1` | Day of the month your plan renews |
 | `SEEDLINGS_FAKE_MODEL` | unset | `1` runs with the stand-in model |
 
+## What stage 4 changed
+
+For you, watching:
+
+- **Talk and threads.** Speaking works whenever there are words: if the one spoken to is asleep or too
+  far off, the words are said aloud all the same, whoever is near hears them, and the speaker is told
+  so. Names are matched kindly (case, "the", a part of a name that fits one person). Everyone keeps the
+  last fourteen lines they said or heard as a thread, new lines marked, and the thread ends after two
+  quiet in-world hours. Speech is no longer copied into memories word for word; each line is recorded
+  once, and bedtime turns the day's talk into at most five lasting memories in the character's own
+  words. Old promises and wants lapse after five days unless the diary names them again, and beliefs
+  fade.
+- **Refusals are private.** A move that did not work costs no mood, adds no event to the town and makes
+  no belief; only the one refused is told why, and sees it again on the next turn. The one exception is
+  a café lookup that finds nothing. Beliefs that "something keeps going wrong" no longer exist.
+- **Beds and the open ground.** A finished, open home has one bed for each floor; a resident's bed is
+  theirs. Anyone can always sleep on the open ground, but rest comes back at two thirds of the pace
+  (half in hard rain), and waking lowers the mood a little, more after a storm.
+- **Drier weather.** Over time about six hours in ten are dry.
+- **Pip's town.** Pip now sees how the town stands (who has no home, which homes have room, who slept
+  in the open, what is unfinished or broken, where there is room to build and how wide). It sits badly
+  with Pip when others have no home, housing someone lifts its mood, and its sheet says that looking
+  after the town is something that falls to it. Pip can take a home for itself with `claim_home`.
+  Nothing tells anyone to build, house, pin or visit.
+- **The notice board** (`board`), a third facility, always open. Within a few steps you see who pinned
+  what; reading in full takes standing there. Anyone may pin a note, answer one, or pin a poster painted
+  as the art place paints (one a day each); anyone may take down their own notice, and Pip any. A board
+  holds twenty notices, each stays five in-world days, and the oldest comes down to make room. The Town
+  tab lists each board's notices with the answers indented, and clicking a board on the map shows the
+  same. You cannot pin from the page, but you can place a board under **Cause an event**.
+- **Models and effort.** One model (`glm-5.3`) for everyone, with separate effort for Pip and for the
+  inhabitants, and a larger reply room (`SEEDLINGS_MAX_TOKENS`). Each day's share is split three
+  quarters to the inhabitants, a quarter to Pip, as set above.
+- **Settling a saved town.** `npm run settle` (see below) cleans a town saved by stage 3 of beliefs
+  and talk about failing voices, and condenses the speech its characters kept word for word. The town
+  also runs without it: a stage 3 database loads as it is.
+
+## Moving to stage 4
+
+Do these in order. The first two are before merging.
+
+1. **Check `.env` on the server.** Lines copied from the old `.env.example` would keep the town on the
+   old models and effort. Set `SEEDLINGS_PIP_MODEL` and `SEEDLINGS_INHABITANT_MODEL` to `glm-5.3`;
+   replace `SEEDLINGS_REASONING_EFFORT` with `SEEDLINGS_PIP_EFFORT` and `SEEDLINGS_INHABITANT_EFFORT`;
+   set `SEEDLINGS_MAX_TOKENS` to `16000`; add `SEEDLINGS_INHABITANT_SHARE` only if you want other than
+   `0.75`.
+2. **Run `npm run smoke`** with the new settings (in Docker: `docker compose run --rm seedlings node
+   scripts/smoke.ts`). It makes real requests and prints what each tier's turn costs and how many
+   thoughts a day that allows. If Pip comes out under 120, set `SEEDLINGS_PIP_EFFORT=low`.
+3. **Merge to `main`.** (This deploys, if your server deploys from `main`.)
+4. **Stop the town.** Stopping waits up to 240 seconds for a model call in flight, so the world is saved
+   first. The settle script refuses to run while the town is running.
+5. **Look at what would be settled:** `docker compose run --rm seedlings node scripts/settle.ts`
+   (without Docker, `npm run settle`). It changes nothing. It lists, with an id for each, the beliefs,
+   voice memories, open wants and notes it would remove, and the raw lines it would condense. It also
+   counts the stage 3 refusal events in the saved world; the town drops those on load anyway.
+   Matching is by words, so spare any line that only mentions a voice with `--keep id,id,...`.
+6. **Apply it:** `docker compose run --rm seedlings node scripts/settle.ts --apply` (`npm run settle --
+   --apply`). It copies the database beside itself first, removes what was listed, and condenses each
+   character's raw speech with one real model call each, recorded in the ledger. If a character has
+   more than 150 raw lines it says how many remain: run `--apply` again until none do. If a character's
+   call fails, that character is left as it was and the script says so; run it again. If a call is
+   charged to your balance it stops.
+7. **Start the town.**
+
+Diaries and turns are never changed. If anything looks wrong, the copy made in step 6 is the town as it
+was.
+
 ## The budget
 
 Each day gets an even share of what is left of the month, and that share sets how often Pip thinks.
-A reply is given three minutes to arrive.
+A reply is given three minutes to arrive, and a call that runs long does not cost the town its
+in-world time.
 When the share runs out the town rests until the next day (UTC). At most half the monthly allowance
 is used in any seven days and a fifth in any five hours.
 
@@ -121,6 +190,8 @@ building's purpose, or you can place one. Their moves are offered only to someon
 - **The art place** (`art`), always open: make a picture from a title, a mood and a few words, which
   the place paints; or look at the pictures on the wall, which leaves a memory of who made what.
   One picture each a day; twelve hang at a time. The Town tab has the gallery.
+- **The notice board** (`board`), always open: pin a note, answer one, make a poster, read a notice in
+  full, take one down. See what stage 4 changed, above.
 
 **Cause an event**, in the top bar, lets you shake the world without speaking in it: change the
 weather (it holds three in-world hours), close or reopen a building, break one (Pip mends it with
