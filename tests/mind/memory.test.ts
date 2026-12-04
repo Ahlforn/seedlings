@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../../src/store/store.ts'
-import { recall, beliefFor, tidyMemories } from '../../src/mind/memory.ts'
+import { recall, beliefFor, tidyMemories, touching } from '../../src/mind/memory.ts'
 
 const DAY = 1440
 const mem = (id: number, text: string, strength = 1, since = 0) =>
@@ -153,4 +153,9 @@ test('a name is matched whole, with an apostrophe, and a name with no letters of
   expect(recall([rested('Moss hums'), other], o('Mo'), 1, 1001)[0].memory.id).toBe(2)   // Mo is not Moss
   expect(recall([rested('anything at all'), other], o('名前'), 1, 1001)[0].memory.id).toBe(2)
   expect(recall([rested('a.b hums'), other], o('A.B'), 1, 1001)[0].memory.id).toBe(1)
+})
+
+test('memories touching the day share words with it, most shared first, then newest', () => {
+  const got = touching([mem(1, 'the pond is cold', 1, 5), mem(2, 'a grey sky'), mem(3, 'cold pond water', 1, 9), mem(4, 'cold wind', 1, 8)], 'Pond and cold water', 2)
+  expect(got.map((m) => m.id)).toEqual([3, 1])
 })

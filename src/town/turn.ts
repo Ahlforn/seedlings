@@ -3,9 +3,9 @@
 import type { BudgetKeeper } from '../budget/keeper.ts'
 import type { FacilityServices } from '../facilities/contract.ts'
 import type { Config } from '../config.ts'
-import { WAIT, readDecision } from '../mind/decision.ts'
+import { WAIT, readDecision, readJson } from '../mind/decision.ts'
 import type { Decision } from '../mind/decision.ts'
-import { beliefFor, recall, tidyMemories } from '../mind/memory.ts'
+import { beliefFor, chooseLines, nearSame, recall, tidyMemories, touching } from '../mind/memory.ts'
 import { systemPrompt, whatISee } from '../mind/prompt.ts'
 import { readReflection, reflectionPrompt } from '../mind/reflect.ts'
 import { MINDS, modelFor, sheetFor } from '../mind/tiers.ts'
@@ -49,6 +49,13 @@ const REFLECTION_TURNS = 12
 const MIND_CAP = 12
 const CALL_FLAG = 'last_call_at'
 const reflectedFlag = (characterId: string) => `reflected:${characterId}`
+/** The world minute of the last bedtime entry that was read; the next one looks at what was said since. */
+const bedtimeFlag = (characterId: string) => `bedtime:${characterId}`
+/** Lines a bedtime entry looks over, and memories it is shown. */
+const BEDTIME_LINES = 60
+const KNOWN_SHOWN = 20
+/** A thing on the mind lapses this many minutes after it was last kept or said again. */
+const MIND_LAPSE = 5 * DAY_MINUTES
 
 /** The last turn a reflection has already looked at, whether or not it produced a diary entry. */
 function reflectedUpTo(store: Store, characterId: string): number {
@@ -203,12 +210,21 @@ export async function runReflection(deps: TownDeps, characterId: string, endOfDa
   const turns = unseen.slice(-REFLECTION_TURNS)
 
   const open = store.openMindItems(characterId)
+  const earlier: Record<string, number> = {}
+  for (const turn of unseen.slice(0, unseen.length - turns.length)) {
+    for (const result of (readJson(`{"r":${turn.results}}`) as { r?: ActResult[] } | null)?.r ?? []) earlier[result.label] = (earlier[result.label] ?? 0) + 1
+  }
+  const lastBedtime = Number(store.getFlag(bedtimeFlag(characterId)) ?? NaN)
+  const linesFrom = Number.isNaN(lastBedtime) ? world.minutes - DAY_MINUTES : lastBedtime
+  const lines = endOfDay ? chooseLines(store.linesOf(characterId, linesFrom), characterId, BEDTIME_LINES) : []
+  const day = [...lines.map((l) => `${l.speaker} ${l.place} ${l.text}`), ...turns.map((t) => `${t.observation} ${t.results}`)].join(' ')
+  const known = endOfDay ? touching(store.memories(characterId), day, KNOWN_SHOWN) : []
   store.setFlag(CALL_FLAG, String(deps.now()))
-  const prompt = reflectionPrompt(sheetFor(c), clockOf(world.minutes).label, turns, open, endOfDay)
+  const prompt = reflectionPrompt({ sheet: sheetFor(c), clock: clockOf(world.minutes).label, turns, earlier, open, lines, known, characterId, endOfDay })
   const reply = await model.complete({ model: modelName, system: prompt.system, user: prompt.user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: config.reasoningEffort })
   budget.record(characterId, reply.usage)
   refuseIfCutOff(reply)
-  const reflection = readReflection(reply.text)
+  const reflection = readReflection(reply.text, endOfDay)
   store.addTurn({
     characterId,
     kind: 'reflection',
@@ -237,11 +253,25 @@ export async function runReflection(deps: TownDeps, characterId: string, endOfDa
     toTurn: turns[turns.length - 1].id,
   })
   for (const memory of reflection.memories) store.addMemory({ characterId, ...memory, sinceMinutes: world.minutes })
-  for (const item of reflection.mind) store.addMindItem({ characterId, ...item, sinceMinutes: world.minutes })
-  store.closeMindItems(reflection.done.filter((id) => open.some((item) => item.id === id)))
+  if (endOfDay) store.dropMemories(reflection.replaced.filter((id) => known.some((memory) => memory.id === id)))
+
+  const shown = (ids: number[]) => ids.filter((id) => open.some((item) => item.id === id))
+  const done = shown(reflection.done)
+  store.closeMindItems(done)
+  for (const id of shown(reflection.still).filter((id) => !done.includes(id))) {
+    store.keepMindItem(id, open.find((item) => item.id === id)!.text, world.minutes)
+  }
+  for (const item of reflection.mind) {
+    const same = store.openMindItems(characterId).find((old) => old.kind === item.kind && nearSame(old.text, item.text))
+    if (same) store.keepMindItem(same.id, item.text, world.minutes)
+    else store.addMindItem({ characterId, ...item, sinceMinutes: world.minutes })
+  }
+  const lapsed = store.openMindItems(characterId).filter((item) => item.keptMinutes != null && item.keptMinutes <= world.minutes - MIND_LAPSE)
+  store.closeMindItems(lapsed.map((item) => item.id))
   store.closeMindItems(store.openMindItems(characterId).slice(MIND_CAP).map((item) => item.id))
 
   if (endOfDay) {
+    store.setFlag(bedtimeFlag(characterId), String(world.minutes))
     tidyMemories(store, characterId, world.minutes, mind.memoryCap)
     store.fadeBeliefs(characterId, world.minutes - DAY_MINUTES)
   }

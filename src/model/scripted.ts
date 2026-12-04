@@ -160,7 +160,7 @@ export function wanderingClient(): ModelClient {
         }
       }
       if (req.system.includes('You keep a diary')) {
-        return { text: JSON.stringify({ diary: 'Another stretch of the day. I got some things done and I am pleased with them.', memories: [], mind: [], done: [] }), usage }
+        return { text: JSON.stringify({ diary: 'Another stretch of the day. I got some things done and I am pleased with them.', memories: [], mind: [], done: [], still: [], replaced: [] }), usage }
       }
       const { consider, move } = decide(req)
       return { text: JSON.stringify({ consider, do: [move], because: 'it felt right' }), usage }

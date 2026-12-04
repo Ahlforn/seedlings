@@ -1,6 +1,6 @@
 /** What comes to mind, what gets learned, and what fades. */
 
-import type { Memory, Store } from '../store/store.ts'
+import type { Memory, SpokenLine, Store } from '../store/store.ts'
 import type { ActResult, Observation } from '../world/seam.ts'
 
 const MOOD_THRESHOLD = 0.05
@@ -8,6 +8,36 @@ const MOOD_THRESHOLD = 0.05
 const RECENT_PLACES = 2
 
 const words = (text: string) => new Set(text.toLowerCase().match(/[a-z]{4,}/g) ?? [])
+
+/** Two texts are near the same when they share at least 0.6 of their words; with no such words, only when equal. */
+export function nearSame(a: string, b: string): boolean {
+  const left = words(a)
+  const right = words(b)
+  const all = new Set([...left, ...right])
+  if (all.size === 0) return a.trim().toLowerCase() === b.trim().toLowerCase()
+  let shared = 0
+  for (const word of left) if (right.has(word)) shared++
+  return shared / all.size >= 0.6
+}
+
+/**
+ * The lines a bedtime entry looks over: those to or by the one writing come first, then the newest of the rest,
+ * so a crowded square cannot push out what was said to them. Returned oldest first.
+ */
+export function chooseLines(lines: SpokenLine[], characterId: string, max: number): SpokenLine[] {
+  const indexed = lines.map((line, index) => ({ line, index, mine: line.speakerId === characterId || line.toId === characterId }))
+  const newest = (a: { line: SpokenLine; index: number }, b: { line: SpokenLine; index: number }) => b.line.minute - a.line.minute || b.index - a.index
+  const own = indexed.filter((entry) => entry.mine).sort(newest)
+  const others = indexed.filter((entry) => !entry.mine).sort(newest)
+  return [...own, ...others].slice(0, max).sort((a, b) => a.line.minute - b.line.minute || a.index - b.index).map((entry) => entry.line)
+}
+
+/** The memories sharing words with the given text, those sharing most first, then the newest. */
+export function touching(memories: Memory[], text: string, max: number): Memory[] {
+  const day = words(text)
+  const scored = memories.map((memory) => ({ memory, shared: [...words(memory.text)].filter((word) => day.has(word)).length }))
+  return scored.filter((entry) => entry.shared > 0).sort((a, b) => b.shared - a.shared || newestFirst(a.memory, b.memory)).slice(0, max).map((entry) => entry.memory)
+}
 
 const newestFirst = (a: Memory, b: Memory) => b.sinceMinutes - a.sinceMinutes || b.id - a.id
 

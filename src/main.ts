@@ -31,6 +31,7 @@ function fetchJsonWith(userAgent: string): FacilityServices['fetchJson'] {
 export async function startTown(config: Config): Promise<{ port: number; stop(): Promise<void> }> {
   const store = openStore(config.dbPath)
   const world = migrateWorld(store.loadWorld() ?? createWorld(config.seed))
+  store.startKeeping(world.minutes)
   const model = config.fakeModel
     ? wanderingClient()
     : openAiClient({ baseUrl: config.baseUrl, apiKey: config.apiKey, userAgent: config.userAgent, jsonMode: config.jsonMode })

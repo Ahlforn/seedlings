@@ -3,6 +3,7 @@ import { advance, character, PIP_ID } from '../../src/world/world.ts'
 import { runTurn, runReflection, performQueued } from '../../src/town/turn.ts'
 import { ModelError } from '../../src/model/client.ts'
 import { deps } from './helpers.ts'
+import { scriptedClient } from '../../src/model/scripted.ts'
 
 const eat = '{"consider":"peckish","do":[{"action":"eat","params":{"target":"the berry bush"}}],"because":"food","remember":{"text":"the berries are sour","kind":"fact"}}'
 
@@ -119,7 +120,7 @@ test('I2: a reflection looks back over at most twelve turns', async () => {
 test('I2: the things on Pip\'s mind are kept to twelve, newest kept', async () => {
   const d = deps([])
   for (let round = 0; round < 6; round++) {
-    const mind = [0, 1, 2].map(i => ({ kind: 'want', text: `want ${round}-${i}` }))
+    const mind = [0, 1, 2].map(i => ({ kind: 'want', text: 'abcdefghijklmnopqr'[round * 3 + i].repeat(5) }))   // no two read as nearly the same
     const model = { async complete(req: { system: string }) {
       const text = req.system.includes('You keep a diary') ? JSON.stringify({ diary: 'x', memories: [], mind, done: [] }) : waitReply
       return { text, usage: { allowance: 0, inputTokens: 0, outputTokens: 0, billingSource: 'go' } } } }
@@ -127,7 +128,7 @@ test('I2: the things on Pip\'s mind are kept to twelve, newest kept', async () =
   }
   const open = d.store.openMindItems(PIP_ID)
   expect(open).toHaveLength(12)
-  expect(open[0].text).toBe('want 5-2'); expect(open.some(i => i.text.startsWith('want 0-'))).toBe(false)
+  expect(open[0].text).toBe('rrrrr'); expect(open.some(i => i.text === 'aaaaa')).toBe(false)
 })
 test('I4: nothing is asked of the model when the database cannot be written', async () => {
   const d = deps([waitReply])
@@ -278,4 +279,85 @@ test('only the last four moves are shown, oldest first, queued ones included', a
   expect(did[1]).toContain('"two"')
   expect(did[2]).toContain('which did not work')
   expect(did[3]).toMatch(/^Staying still: /)
+})
+
+// ---- Stage 4, task 6: bedtime condenses the day ----
+const sleepMove = '{"consider":"tired","do":[{"action":"sleep","params":{"target":"the hollow tree"}}],"because":"."}'
+const line = (over = {}) => ({ speakerId: PIP_ID, speaker: 'Pip', toId: null, hearers: [], text: 'hm', place: 'the pond', minute: 5, realTs: 0, ...over })
+const bedtime = (o: object) => JSON.stringify({ diary: 'A day.', memories: [], mind: [], done: [], still: [], replaced: [], ...o })
+
+test('bedtime adds lasting memories and drops the ones they replace', async () => {
+  const d = deps([waitReply, '']); character(d.world, PIP_ID).body.tiredness = 0.8
+  const a = d.store.addMemory({ characterId: PIP_ID, text: 'The pond is cold.', kind: 'fact', sinceMinutes: 0 })
+  d.store.addMemory({ characterId: PIP_ID, text: 'grey', kind: 'fact', sinceMinutes: 0 })
+  d.store.addLine(line({ text: 'The pond is cold today' }))
+  const model = scriptedClient([waitReply, bedtime({ replaced: [a], memories: [{ text: 'The pond freezes at night.', kind: 'fact' }] })])
+  await runTurn({ ...d, model }, PIP_ID)
+  await runReflection({ ...d, model }, PIP_ID, true)
+  expect(model.requests[1].user).toContain(`[${a}] fact: The pond is cold.`)
+  expect(model.requests[1].user).toContain('You said: "The pond is cold today"')
+  expect(d.store.memories(PIP_ID).map((m) => m.text).sort()).toEqual(['The pond freezes at night.', 'grey'])
+})
+test('bedtime drops what was said to be no longer true even when nothing new is added', async () => {
+  const d = deps([]); const a = d.store.addMemory({ characterId: PIP_ID, text: 'The pond is warm.', kind: 'fact', sinceMinutes: 0 })
+  d.store.addLine(line({ text: 'the pond froze' }))
+  const model = scriptedClient([waitReply, bedtime({ replaced: [a] })])
+  await runTurn({ ...d, model }, PIP_ID); await runReflection({ ...d, model }, PIP_ID, true)
+  expect(d.store.memories(PIP_ID)).toEqual([])
+})
+// Review Focus 3
+test('ids that were not shown change nothing', async () => {
+  const d = deps([]); const mo = addInhabitant(d.world, 'Mo', character(d.world, PIP_ID).at); mo.sheet = moth
+  const moMemory = d.store.addMemory({ characterId: mo.id, text: 'the pond is cold', kind: 'fact', sinceMinutes: 0 })
+  const moMind = d.store.addMindItem({ characterId: mo.id, kind: 'want', text: 'a roof', sinceMinutes: 0 })
+  d.store.addLine(line({ text: 'the pond' }))
+  const model = scriptedClient([waitReply, bedtime({ replaced: [moMemory, 99999, 'x'], done: [moMind, 99999, 'x'], still: [moMind, 99999, 'x'] })])
+  await runTurn({ ...d, model }, PIP_ID); await runReflection({ ...d, model }, PIP_ID, true)
+  expect(d.store.memories(mo.id)).toHaveLength(1); expect(d.store.openMindItems(mo.id)).toHaveLength(1)
+})
+const entry = async (d: ReturnType<typeof deps>, minute: number, reply: string) => {
+  d.world.minutes = minute
+  const model = scriptedClient([waitReply, reply])
+  await runTurn({ ...d, model }, PIP_ID); await runReflection({ ...d, model }, PIP_ID, false)
+}
+test('a thing on the mind lapses after five days unless kept or said again', async () => {
+  const d = deps([]); const kept = d.store.addMindItem({ characterId: PIP_ID, kind: 'want', text: 'a roof', sinceMinutes: 0 })
+  const lost = d.store.addMindItem({ characterId: PIP_ID, kind: 'worry', text: 'rain', sinceMinutes: 0 })
+  await entry(d, 4 * 1440, bedtime({ still: [kept] }))
+  expect(d.store.openMindItems(PIP_ID).map((i) => i.id).sort()).toEqual([kept, lost])
+  await entry(d, 5 * 1440, bedtime({}))
+  expect(d.store.openMindItems(PIP_ID).map((i) => i.id)).toEqual([kept])
+  await entry(d, 8 * 1440, bedtime({}))
+  expect(d.store.openMindItems(PIP_ID).map((i) => i.id)).toEqual([kept])
+  await entry(d, 9 * 1440 + 10, bedtime({}))
+  expect(d.store.openMindItems(PIP_ID)).toEqual([])
+})
+test('an id named both done and still counts as done', async () => {
+  const d = deps([]); const id = d.store.addMindItem({ characterId: PIP_ID, kind: 'want', text: 'a roof', sinceMinutes: 0 })
+  await entry(d, 100, bedtime({ done: [id], still: [id] }))
+  expect(d.store.openMindItems(PIP_ID)).toEqual([])
+})
+test('a new item that says nearly the same renews the old one', async () => {
+  const d = deps([]); const old = d.store.addMindItem({ characterId: PIP_ID, kind: 'promise', text: 'Meet Mira at the well at first light', sinceMinutes: 0 })
+  await entry(d, 500, bedtime({ mind: [{ kind: 'promise', text: 'Meet Mira by the well at first light' }] }))
+  const open = d.store.openMindItems(PIP_ID)
+  expect(open).toHaveLength(1); expect(open[0].id).toBe(old)
+  expect(open[0]).toMatchObject({ text: 'Meet Mira by the well at first light', keptMinutes: 500 })
+})
+test('an unreadable bedtime answer changes nothing, and the next one looks at the same lines', async () => {
+  const d = deps([]); d.store.addLine(line({ minute: 3, text: 'early words' }))
+  d.store.addMemory({ characterId: PIP_ID, text: 'pond words', kind: 'fact', sinceMinutes: 0 })
+  d.world.minutes = 100
+  const bad = scriptedClient([waitReply, 'nonsense'])
+  await runTurn({ ...d, model: bad }, PIP_ID); await runReflection({ ...d, model: bad }, PIP_ID, true)
+  expect(d.store.getFlag(`bedtime:${PIP_ID}`)).toBeNull(); expect(d.store.memories(PIP_ID)).toHaveLength(1)
+  d.world.minutes = 200; d.store.addLine(line({ minute: 150, text: 'later words' }))
+  const good = scriptedClient([waitReply, bedtime({})])
+  await runTurn({ ...d, model: good }, PIP_ID); await runReflection({ ...d, model: good }, PIP_ID, true)
+  expect(good.requests[1].user).toContain('early words')
+  expect(d.store.getFlag(`bedtime:${PIP_ID}`)).toBe('200')
+  d.world.minutes = 300; d.store.addLine(line({ minute: 250, text: 'newest words' }))
+  const next = scriptedClient([waitReply, bedtime({})])
+  await runTurn({ ...d, model: next }, PIP_ID); await runReflection({ ...d, model: next }, PIP_ID, true)
+  expect(next.requests[1].user).not.toContain('early words'); expect(next.requests[1].user).toContain('newest words')
 })

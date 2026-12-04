@@ -41,7 +41,8 @@ export type Memory = {
   key: string | null
 }
 export type Belief = { characterId: string; key: string; text: string; evidence: number }
-export type MindItem = { id: number; characterId: string; kind: MindKind; text: string; sinceMinutes: number }
+/** keptMinutes is when it was last put on the mind or said again; it lapses five days after that. */
+export type MindItem = { id: number; characterId: string; kind: MindKind; text: string; sinceMinutes: number; keptMinutes: number }
 export type DiaryEntry = {
   id: number
   characterId: string
@@ -105,9 +106,13 @@ export type Store = {
   /** most evidence first */
   beliefs(characterId: string): Belief[]
   addMindItem(i: { characterId: string; kind: MindKind; text: string; sinceMinutes: number }): number
-  /** newest first */
+  /** most recently kept first */
   openMindItems(characterId: string): MindItem[]
   closeMindItems(ids: number[]): void
+  /** says it again: the item takes the new wording and its five days start over */
+  keepMindItem(id: number, text: string, minutes: number): void
+  /** items saved before kept times existed count their five days from `minutes`; the rest are left alone */
+  startKeeping(minutes: number): void
   addDiary(e: Omit<DiaryEntry, 'id'>): number
   /** newest first */
   diary(characterId: string, limit: number, beforeId?: number): DiaryEntry[]
@@ -213,6 +218,7 @@ export function openStore(path: string): Store {
   ensureColumn(db, 'memories', 'strengthMinutes', 'real not null default 0')
   ensureColumn(db, 'memories', 'key', 'text')
   ensureColumn(db, 'beliefs', 'touchedMinutes', 'real not null default 0')
+  ensureColumn(db, 'mind_items', 'keptMinutes', 'real')
 
   const each = (ids: number[], sql: string, ...before: unknown[]) => {
     const statement = db.prepare(sql)
@@ -236,8 +242,8 @@ export function openStore(path: string): Store {
   const fadeBeliefs = db.prepare('update beliefs set evidence = evidence - 1 where characterId = ? and touchedMinutes < ?')
   const dropFaded = db.prepare('delete from beliefs where characterId = ? and evidence <= 0')
   const beliefs = db.prepare('select characterId, key, text, evidence from beliefs where characterId = ? order by evidence desc, key')
-  const addMindItem = db.prepare('insert into mind_items (characterId, kind, text, sinceMinutes) values (@characterId, @kind, @text, @sinceMinutes)')
-  const openMindItems = db.prepare('select id, characterId, kind, text, sinceMinutes from mind_items where characterId = ? and open = 1 order by id desc')
+  const addMindItem = db.prepare('insert into mind_items (characterId, kind, text, sinceMinutes, keptMinutes) values (@characterId, @kind, @text, @sinceMinutes, @sinceMinutes)')
+  const openMindItems = db.prepare('select id, characterId, kind, text, sinceMinutes, keptMinutes from mind_items where characterId = ? and open = 1 order by keptMinutes desc, id desc')
   const addDiary = db.prepare('insert into diary (characterId, worldMinutes, text, fromTurn, toTurn) values (@characterId, @worldMinutes, @text, @fromTurn, @toTurn)')
   const diary = db.prepare('select * from diary where characterId = ? and id < ? order by id desc limit ?')
   const diaryEntry = db.prepare('select * from diary where id = ?')
@@ -294,6 +300,8 @@ export function openStore(path: string): Store {
     addMindItem: (i) => Number(addMindItem.run(i).lastInsertRowid),
     openMindItems: (characterId) => openMindItems.all(characterId) as MindItem[],
     closeMindItems: (ids) => each(ids, 'update mind_items set open = 0 where id = ?'),
+    keepMindItem: (id, text, minutes) => { db.prepare('update mind_items set text = ?, keptMinutes = ? where id = ?').run(text, minutes, id) },
+    startKeeping: (minutes) => { db.prepare('update mind_items set keptMinutes = ? where keptMinutes is null').run(minutes) },
     addDiary: (e) => Number(addDiary.run(e).lastInsertRowid),
     diary: (characterId, limit, beforeId) => diary.all(characterId, beforeId ?? Number.MAX_SAFE_INTEGER, limit) as DiaryEntry[],
     diaryEntry: (id) => (diaryEntry.get(id) as DiaryEntry | undefined) ?? null,

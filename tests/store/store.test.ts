@@ -127,3 +127,22 @@ test('a database from stage 3 gains the new columns and keeps its rows', () => {
   }
   const s = openStore(path); s.bumpBelief('pip', 'k', 'K lifts me.', 50); expect(s.beliefs('pip')[0].evidence).toBe(4)
 })
+
+test('a thing on the mind is kept, said again, and counted from when this ships', () => {
+  const s = openStore(':memory:')
+  const a = s.addMindItem({ characterId: 'pip', kind: 'want', text: 'a roof', sinceMinutes: 400 })
+  const b = s.addMindItem({ characterId: 'pip', kind: 'worry', text: 'rain', sinceMinutes: 300 })
+  s.keepMindItem(b, 'rain again', 900)
+  expect(s.openMindItems('pip').map((i) => [i.id, i.text, i.keptMinutes])).toEqual([[b, 'rain again', 900], [a, 'a roof', 400]])
+})
+test('items open when this ships count their five days from then', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'seedlings-')); const path = join(dir, 'old.db')
+  const raw = new Database(path)
+  raw.exec("create table mind_items (id integer primary key autoincrement, characterId text not null, kind text not null, text text not null, sinceMinutes real not null, open integer not null default 1)")
+  raw.exec("insert into mind_items (characterId, kind, text, sinceMinutes) values ('pip', 'want', 'a roof', 5)"); raw.close()
+  const s = openStore(path)
+  expect(s.openMindItems('pip')[0].keptMinutes).toBeNull()
+  s.startKeeping(60000); expect(s.openMindItems('pip')[0].keptMinutes).toBe(60000)
+  s.startKeeping(70000); expect(s.openMindItems('pip')[0].keptMinutes).toBe(60000)
+  s.close()
+})

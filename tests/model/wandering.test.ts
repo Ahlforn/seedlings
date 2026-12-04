@@ -27,7 +27,7 @@ test('the wandering stand-in only picks moves the world accepts, costs nothing, 
 })
 test('the wandering stand-in writes a diary line when asked to reflect', async () => {
   const reply = await wanderingClient().complete({ model: 'fake', system: 'You are Pip.\n\nYou keep a diary.', user: '', sessionId: 'pip', maxTokens: 500 })
-  expect(readReflection(reply.text)!.diary.length).toBeGreaterThan(0)
+  expect(readReflection(reply.text, true)!.diary.length).toBeGreaterThan(0)
 })
 
 // ---- Stage 2 ----
