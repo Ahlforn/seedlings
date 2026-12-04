@@ -62,6 +62,14 @@ test('only a memory sharing two words with the scene counts as matched', async (
   expect(got.find((m) => m.id === far)!).toMatchObject({ recalled: 1, lastMatchedMinutes: 0 })
   expect(got.find((m) => m.id === near)!.lastMatchedMinutes).toBe(5000)
 })
+test('end of day fades a belief that nothing touched, and drops one with nothing left', async () => {
+  const sleep = '{"consider":"tired","do":[{"action":"sleep","params":{"target":"the hollow tree"}}],"because":"."}'
+  const d = deps([sleep, '{"diary":"A quiet day.","memories":[],"mind":[],"done":[]}']); character(d.world, PIP_ID).body.tiredness = 0.8
+  d.store.bumpBelief(PIP_ID, 'a:lifts', 'A lifts me.', -5000); d.store.bumpBelief(PIP_ID, 'a:lifts', 'A lifts me.', -5000); d.store.bumpBelief(PIP_ID, 'b:lifts', 'B lifts me.', -5000)
+  await runTurn(d, PIP_ID)
+  expect(await runReflection(d, PIP_ID, true)).not.toBeNull()
+  expect(d.store.beliefs(PIP_ID).map((b) => [b.key, b.evidence])).toEqual([['a:lifts', 1]])
+})
 test('a model failure records nothing and spends nothing', async () => {
   const d = deps([new ModelError('down')])
   await expect(runTurn(d, PIP_ID)).rejects.toBeInstanceOf(ModelError)

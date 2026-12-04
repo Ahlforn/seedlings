@@ -36,6 +36,8 @@ export type Memory = {
   lastRecalledMinutes: number
   /** when it last matched the scene closely; 0 for a memory from stage 3 */
   lastMatchedMinutes: number
+  /** when strength last changed at a bedtime; 0 if never */
+  strengthMinutes: number
   key: string | null
 }
 export type Belief = { characterId: string; key: string; text: string; evidence: number }
@@ -91,6 +93,10 @@ export type Store = {
   strengthen(ids: number[]): void
   /** never below one */
   weaken(ids: number[]): void
+  /** records that strength changed at a bedtime */
+  stampStrength(ids: number[], minutes: number): void
+  /** brings every strength saved above five by stage 3 down to five */
+  clampStrength(characterId: string): void
   dropMemories(ids: number[]): void
   /** evidence stops at twenty */
   bumpBelief(characterId: string, key: string, text: string, minutes: number): void
@@ -204,6 +210,7 @@ export function openStore(path: string): Store {
   db.pragma('journal_mode = WAL')
   db.exec(SCHEMA)
   ensureColumn(db, 'memories', 'lastMatchedMinutes', 'real not null default 0')
+  ensureColumn(db, 'memories', 'strengthMinutes', 'real not null default 0')
   ensureColumn(db, 'memories', 'key', 'text')
   ensureColumn(db, 'beliefs', 'touchedMinutes', 'real not null default 0')
 
@@ -225,6 +232,7 @@ export function openStore(path: string): Store {
   const bumpBelief = db.prepare(
     'insert into beliefs (characterId, key, text, evidence, touchedMinutes) values (?, ?, ?, 1, ?) on conflict (characterId, key) do update set evidence = min(20, evidence + 1), text = excluded.text, touchedMinutes = excluded.touchedMinutes',
   )
+  const clampBeliefs = db.prepare('update beliefs set evidence = min(20, evidence) where characterId = ? and evidence > 20')
   const fadeBeliefs = db.prepare('update beliefs set evidence = evidence - 1 where characterId = ? and touchedMinutes < ?')
   const dropFaded = db.prepare('delete from beliefs where characterId = ? and evidence <= 0')
   const beliefs = db.prepare('select characterId, key, text, evidence from beliefs where characterId = ? order by evidence desc, key')
@@ -274,12 +282,14 @@ export function openStore(path: string): Store {
     memories: (characterId) => memories.all(characterId) as Memory[],
     touchMemories: (ids, minutes) => each(ids, 'update memories set recalled = recalled + 1, lastRecalledMinutes = ? where id = ?', minutes),
     matchMemories: (ids, minutes) => each(ids, 'update memories set lastMatchedMinutes = ? where id = ?', minutes),
+    stampStrength: (ids, minutes) => each(ids, 'update memories set strengthMinutes = ? where id = ?', minutes),
+    clampStrength: (characterId) => { db.prepare('update memories set strength = 5 where characterId = ? and strength > 5').run(characterId) },
     // Stage 3 could save a strength above five; the next change brings it into range.
     strengthen: (ids) => each(ids, 'update memories set strength = min(5, strength + 1) where id = ?'),
     weaken: (ids) => each(ids, 'update memories set strength = max(1, min(5, strength) - 1) where id = ?'),
     dropMemories: (ids) => each(ids, 'delete from memories where id = ?'),
     bumpBelief: (characterId, key, text, minutes) => { bumpBelief.run(characterId, key, text, minutes) },
-    fadeBeliefs: (characterId, since) => { db.transaction(() => { fadeBeliefs.run(characterId, since); dropFaded.run(characterId) })() },
+    fadeBeliefs: (characterId, since) => { db.transaction(() => { clampBeliefs.run(characterId); fadeBeliefs.run(characterId, since); dropFaded.run(characterId) })() },
     beliefs: (characterId) => beliefs.all(characterId) as Belief[],
     addMindItem: (i) => Number(addMindItem.run(i).lastInsertRowid),
     openMindItems: (characterId) => openMindItems.all(characterId) as MindItem[],

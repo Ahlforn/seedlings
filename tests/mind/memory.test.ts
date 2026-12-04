@@ -1,11 +1,15 @@
 import { createWorld, PIP_ID } from '../../src/world/world.ts'
 import { observe } from '../../src/world/seam.ts'
+import Database from 'better-sqlite3'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { openStore } from '../../src/store/store.ts'
 import { recall, beliefFor, tidyMemories } from '../../src/mind/memory.ts'
 
 const DAY = 1440
 const mem = (id: number, text: string, strength = 1, since = 0) =>
-  ({ id, characterId: 'pip', text, kind: 'fact' as const, strength, recalled: 0, sinceMinutes: since, lastRecalledMinutes: 0, lastMatchedMinutes: 0, key: null })
+  ({ id, characterId: 'pip', text, kind: 'fact' as const, strength, recalled: 0, sinceMinutes: since, lastRecalledMinutes: 0, lastMatchedMinutes: 0, strengthMinutes: 0, key: null })
 
 test('recall prefers memories that share words with what is in front of Pip', () => {
   const o = { ...observe(createWorld(1), PIP_ID), room: 'the pond, a few steps away' }
@@ -80,45 +84,73 @@ test("the town's events no longer bring memories to mind", () => {
   const o = { ...observe(createWorld(1), PIP_ID), room: '', recentEvents: ['Erin looked at the lantern'] }
   expect(recall([mem(1, 'my lantern', 1, 0), mem(2, 'strong one', 3, 0)], o, 1, 9999)[0].memory.id).toBe(2)
 })
-const tidy = (rows: { strength: number; since: number; matched?: number }[], now: number, cap = 100) => {
-  const s = openStore(':memory:')
-  const ids = rows.map((r, i) => {
-    const id = s.addMemory({ characterId: 'pip', text: `m${i}`, kind: 'fact', sinceMinutes: r.since })
-    for (let k = 1; k < r.strength; k++) s.strengthen([id])
-    if (r.matched !== undefined) s.matchMemories([id], r.matched)
-    return id
-  })
-  tidyMemories(s, 'pip', now, cap)
-  return { s, ids, strengths: s.memories('pip').map((m) => m.strength) }
+/** A store on disk, with a second handle for writing rows the way stage 3 left them. */
+const diskStore = () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'seedlings-')), 't.db')
+  const s = openStore(path); const raw = new Database(path)
+  return { s, raw, close: () => raw.close() }
 }
-test('strength grows with a true match and stops at five, and is lost after five days without one', () => {
+const add = (s: ReturnType<typeof openStore>, since: number, strength = 1) => {
+  const id = s.addMemory({ characterId: 'pip', text: 'm', kind: 'fact', sinceMinutes: since })
+  for (let k = 1; k < strength; k++) s.strengthen([id])
+  return id
+}
+const strengthOf = (s: ReturnType<typeof openStore>, id: number) => s.memories('pip').find((m) => m.id === id)!.strength
+
+test('strength grows with a true match, once for each match, and stops at five', () => {
   const now = 100 * DAY
-  expect(tidy([{ strength: 5, since: 0, matched: now - 60 }, { strength: 2, since: 0, matched: now - 60 }], now).strengths).toEqual([5, 3])
-  expect(tidy([{ strength: 3, since: 0, matched: now - 5 * DAY }], now).strengths).toEqual([2])
-  expect(tidy([{ strength: 3, since: 0, matched: now - 6 * DAY }], now).strengths).toEqual([3])
-  expect(tidy([{ strength: 3, since: 0, matched: now - 10 * DAY }], now).strengths).toEqual([2])
-  const big = openStore(':memory:'); const id = big.addMemory({ characterId: 'pip', text: 'x', kind: 'fact', sinceMinutes: 0 })
-  for (let i = 0; i < 47; i++) big.strengthen([id])   // saved above five by stage 3
-  big.touchMemories([id], 0)
-  big.matchMemories([id], now - 60); tidyMemories(big, 'pip', now, 10)
-  expect(big.memories('pip')[0].strength).toBe(5)
+  const s = openStore(':memory:')
+  const five = add(s, 0, 5), two = add(s, 0, 2)
+  s.matchMemories([five, two], now - 60)
+  tidyMemories(s, 'pip', now, 100)
+  expect([strengthOf(s, five), strengthOf(s, two)]).toEqual([5, 3])
+  tidyMemories(s, 'pip', now + 21 * 60, 100)   // a second bedtime 21 hours later, the same match
+  expect(strengthOf(s, two)).toBe(3)
+})
+test('a memory loses a point five days after its last match or change, wherever the bedtimes fall', () => {
+  const m = 100 * DAY
+  const run = (bedtimes: number[]) => {
+    const s = openStore(':memory:'); const id = add(s, 0, 3); s.matchMemories([id], m)
+    return bedtimes.map((day) => { tidyMemories(s, 'pip', m + day * DAY, 100); return strengthOf(s, id) })
+  }
+  expect(run([4, 5, 6, 9, 10])).toEqual([3, 2, 2, 2, 1])
+  expect(run([4, 6, 7])).toEqual([3, 2, 2])    // the day 5 bedtime was skipped
 })
 test('a stage 3 memory with no match counts its days from when it began', () => {
   const now = 100 * DAY
-  expect(tidy([{ strength: 3, since: now - 5 * DAY }], now).strengths).toEqual([2])
-  expect(tidy([{ strength: 3, since: now - 4 * DAY }], now).strengths).toEqual([3])
+  const s = openStore(':memory:')
+  const five = add(s, now - 5 * DAY, 3), four = add(s, now - 4 * DAY, 3)
+  tidyMemories(s, 'pip', now, 100)
+  expect([strengthOf(s, five), strengthOf(s, four)]).toEqual([2, 3])
+})
+test('a strength saved above five comes down to five, matched or not', () => {
+  const now = 100 * DAY
+  const { s, raw, close } = diskStore()
+  const matched = add(s, 0), unmatched = add(s, now - DAY)
+  raw.prepare('update memories set strength = 48').run(); s.matchMemories([matched], now - 60)
+  tidyMemories(s, 'pip', now, 100); close()
+  expect([strengthOf(s, matched), strengthOf(s, unmatched)]).toEqual([5, 5])
 })
 test('beyond the cap the weakest go, then the longest unrecalled, never anything under three days old', () => {
   const now = 100 * DAY
   const s = openStore(':memory:')
-  const add = (since: number, strength: number) => {
-    const id = s.addMemory({ characterId: 'pip', text: 'm', kind: 'fact', sinceMinutes: since })
-    for (let k = 1; k < strength; k++) s.strengthen([id])
-    return id
-  }
-  const a = add(now - 6 * DAY - 1, 1), b = add(now - 5 * DAY - 1, 1), c = add(now - 9 * DAY - 1, 3), d = add(now - 60, 1)
+  const a = add(s, now - 6 * DAY - 1, 1), b = add(s, now - 5 * DAY - 1, 1), c = add(s, now - 9 * DAY - 1, 3), d = add(s, now - 60, 1)
   s.touchMemories([b], now - DAY)
-  s.matchMemories([a, b, c], now - 20 * DAY - 1)   // matched long ago: no strength change but weakening is not on a fifth day
   tidyMemories(s, 'pip', now, 2)
   expect(s.memories('pip').map((m) => m.id)).toEqual([c, d])
+  const t = openStore(':memory:')
+  const older = add(t, now - 6 * DAY - 1, 1), newer = add(t, now - 5 * DAY - 1, 1), strong = add(t, now - 9 * DAY - 1, 3), fresh = add(t, now - 60, 1)
+  t.touchMemories([older], now - DAY)    // the older one was recalled yesterday, the newer never
+  tidyMemories(t, 'pip', now, 3)
+  expect(t.memories('pip').map((m) => m.id)).toEqual([older, strong, fresh])
+  expect(newer).toBeGreaterThan(0)
+})
+test('a name is matched whole, with an apostrophe, and a name with no letters of ours matches nothing', () => {
+  const o = (name: string) => ({ ...observe(createWorld(1), PIP_ID), room: '', recentEvents: [], people: [], conversation: [`${name} said to you: "Hi"`] })
+  const rested = (text: string) => ({ ...mem(1, text, 3, 0), lastRecalledMinutes: 1000 })
+  const other = mem(2, 'grey sky', 2, 0)
+  expect(recall([rested("O'Neil hums"), other], o("O'Neil"), 1, 1001)[0].memory.id).toBe(1)
+  expect(recall([rested('Moss hums'), other], o('Mo'), 1, 1001)[0].memory.id).toBe(2)   // Mo is not Moss
+  expect(recall([rested('anything at all'), other], o('名前'), 1, 1001)[0].memory.id).toBe(2)
+  expect(recall([rested('a.b hums'), other], o('A.B'), 1, 1001)[0].memory.id).toBe(1)
 })

@@ -14,18 +14,21 @@ const newestFirst = (a: Memory, b: Memory) => b.sinceMinutes - a.sinceMinutes ||
 /** A memory that came to mind within this many minutes counts for a quarter, so the same few do not return every turn. */
 const REST_MINUTES = 360
 const DAY = 1440
+const FADE_MINUTES = 5 * DAY
 const PROTECTED_MINUTES = 3 * DAY
 
-/** Who spoke to me in the conversation. "You said …" is me, and names nobody. */
+/** Who spoke to me in the conversation. "You said â€¦" is me, and names nobody. */
 function speakers(conversation: string[]): string[] {
   const names = conversation.map((line) => /^(.+?) said\b/.exec(line)?.[1]).filter((name): name is string => !!name && name !== 'You')
   return [...new Set(names)]
 }
 
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 /** Whole name, or a word of it with at least three letters, as a whole word in the memory. */
 function namesAnyone(text: string, names: string[]): boolean {
   const lower = text.toLowerCase()
-  const has = (needle: string) => new RegExp(`(^|[^a-z])${needle.replace(/[^a-z0-9 ]/g, '')}([^a-z]|$)`).test(lower)
+  const has = (needle: string) => needle !== '' && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(needle)}(?![\\p{L}\\p{N}])`, 'u').test(lower)
   return names.some((name) => {
     const whole = name.toLowerCase()
     return has(whole) || whole.split(/\s+/).some((part) => part.length >= 3 && has(part))
@@ -69,25 +72,27 @@ export function beliefFor(result: ActResult): { key: string; text: string } | nu
 }
 
 /**
- * At bedtime, memories that truly matched in the last day grow stronger; the others lose a point for every five days
- * without a match (a stage 3 memory counts from when it began). Beyond the cap the weakest go, then the longest
- * unrecalled, and nothing under three days old is touched. A strength saved above five from stage 3 comes down
- * only when the memory is strengthened or weakened.
+ * At bedtime, a memory that truly matched since its strength last changed, within the last day, grows stronger (once
+ * for each match); any other memory loses a point when five days have passed since the latest of its last match, its
+ * beginning and its last change. Counting from the last change rather than from a calendar day means a missed or
+ * drifting bedtime neither skips nor doubles a loss. Strength saved above five by stage 3 is brought down to five first.
+ * Beyond the cap the weakest go, then the longest unrecalled, and nothing under three days old is touched.
  */
 export function tidyMemories(store: Store, characterId: string, now: number, cap: number): void {
-  const matched: number[] = []
-  const fading: number[] = []
+  store.clampStrength(characterId)
+  const grow: number[] = []
+  const fade: number[] = []
   for (const memory of store.memories(characterId)) {
-    if (memory.lastMatchedMinutes > 0 && memory.lastMatchedMinutes > now - DAY) { matched.push(memory.id); continue }
-    const days = Math.floor((now - Math.max(memory.lastMatchedMinutes, memory.sinceMinutes)) / DAY)
-    if (days > 0 && days % 5 === 0) fading.push(memory.id)
+    if (memory.lastMatchedMinutes > now - DAY && memory.lastMatchedMinutes > memory.strengthMinutes) grow.push(memory.id)
+    else if (now - Math.max(memory.lastMatchedMinutes, memory.sinceMinutes, memory.strengthMinutes) >= FADE_MINUTES) fade.push(memory.id)
   }
-  store.strengthen(matched)
-  store.weaken(fading)
+  store.strengthen(grow)
+  store.weaken(fade)
+  store.stampStrength([...grow, ...fade], now)
   const all = store.memories(characterId)
-  const droppable = all.filter((memory) => memory.sinceMinutes <= now - PROTECTED_MINUTES)
   const excess = all.length - cap
   if (excess <= 0) return
+  const droppable = all.filter((memory) => memory.sinceMinutes <= now - PROTECTED_MINUTES)
   droppable.sort((a, b) => a.strength - b.strength || a.lastRecalledMinutes - b.lastRecalledMinutes || a.sinceMinutes - b.sinceMinutes)
   store.dropMemories(droppable.slice(0, excess).map((memory) => memory.id))
 }

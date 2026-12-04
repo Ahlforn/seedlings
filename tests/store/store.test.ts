@@ -89,6 +89,14 @@ test('beliefs stop at twenty, fade when untouched for a day, and go at nothing',
   s.bumpBelief('pip', 'one', 'One.', 1); s.fadeBeliefs('pip', 5)
   expect(s.beliefs('pip').map((b) => b.key)).toEqual(['k'])
 })
+test('fading brings a belief saved above twenty into range, touched or not', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'seedlings-')), 'b.db')
+  const s = openStore(path); const raw = new Database(path)
+  s.bumpBelief('pip', 'old', 'Old.', 1); s.bumpBelief('pip', 'new', 'New.', 100)
+  raw.prepare('update beliefs set evidence = 150').run(); raw.close()
+  s.fadeBeliefs('pip', 50)
+  expect(Object.fromEntries(s.beliefs('pip').map((b) => [b.key, b.evidence]))).toEqual({ old: 19, new: 20 })
+})
 test('memories weaken, but never below one, and strength stops at five', () => {
   const s = openStore(':memory:')
   const id = s.addMemory({ characterId: 'pip', text: 'x', kind: 'fact', sinceMinutes: 0 })
@@ -114,7 +122,7 @@ test('a database from stage 3 gains the new columns and keeps its rows', () => {
   old.close()
   for (const _ of [1, 2]) {    // reopening must not trip over the columns already there
     const s = openStore(path)
-    expect(s.memories('pip')[0]).toMatchObject({ text: 'old one', strength: 4, sinceMinutes: 30, lastMatchedMinutes: 0, key: null })
+    expect(s.memories('pip')[0]).toMatchObject({ text: 'old one', strength: 4, sinceMinutes: 30, lastMatchedMinutes: 0, strengthMinutes: 0, key: null })
     expect(s.beliefs('pip')).toEqual([{ characterId: 'pip', key: 'k', text: 'K lifts me.', evidence: 3 }])
   }
   const s = openStore(path); s.bumpBelief('pip', 'k', 'K lifts me.', 50); expect(s.beliefs('pip')[0].evidence).toBe(4)
