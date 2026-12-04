@@ -199,7 +199,7 @@ test('an event is accepted only as JSON, from the page itself, from the signed-i
 test('the owner choices are in the state', async () => {
   const s = await getJson('/api/state')
   expect(s.owner.weathers).toEqual(['dry', 'a thin rain', 'raining hard', 'a storm'])
-  expect(s.owner.facilities).toEqual([{ kind: 'art', name: 'an art place' }, { kind: 'cafe', name: 'an internet café' }])
+  expect(s.owner.facilities).toEqual([{ kind: 'art', name: 'an art place' }, { kind: 'cafe', name: 'an internet café' }, { kind: 'board', name: 'a notice board' }])
   expect(s.owner.sites.length).toBeGreaterThan(0); expect(s.owner.buildings).toEqual([])
 })
 

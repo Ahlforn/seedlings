@@ -2,7 +2,7 @@
 
 import { cleanText } from '../../shared/recipe.ts'
 import type { Store } from '../../store/store.ts'
-import { countUse, usesToday } from '../contract.ts'
+import { countUse, usesToday } from '../uses.ts'
 import type { Facility, FacilityContext, FacilityOutcome } from '../contract.ts'
 import { featured, lookUp } from './wikipedia.ts'
 import type { Read } from './wikipedia.ts'

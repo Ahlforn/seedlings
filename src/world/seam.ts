@@ -8,6 +8,7 @@ import { COLOURS, EXTRAS, MARKS, PURPOSES, ROOFS, cleanText, cutText, validateRe
 import type { Act, Building, Character, MemoryKind, Purpose, Tile, Urgency, World } from '../shared/types.ts'
 import { clockOf } from './clock.ts'
 import { FACILITIES, facilityOf } from '../facilities/index.ts'
+import { facilitiesNear, tilesFrom } from '../facilities/contract.ts'
 import type { Facility, FacilityMove, FacilityServices } from '../facilities/contract.ts'
 import { andList, resolveName, same } from '../shared/names.ts'
 import { OPEN, OPEN_GROUND, bedAt, bedsFor } from './beds.ts'
@@ -66,7 +67,7 @@ export type Observation = {
   conversation: string[]
   /** notes within arm's reach */
   notes: string[]
-  /** what a facility here shows: pictures on the wall, its hours when shut */
+  /** what a facility here shows: pictures on the wall, its hours when shut; then what facilities within hearing show, such as a board's notices */
   here: string[]
 }
 export type Left = { characterId: string; text: string; kind: MemoryKind }
@@ -107,7 +108,8 @@ const MAX_OTHERS = 3
 type Thing = { name: string; at: Tile; describe: string; look: string }
 type Offer = { ok: true; params: Record<string, string[]>; say?: Record<string, string> } | { ok: false; reason: string }
 type Done = {
-  message: string; moodDelta: number; minutes: number; label: string; event: string
+  /** event is left out for what the town does not see */
+  message: string; moodDelta: number; minutes: number; label: string; event?: string
   heardBy?: string[]; addressed?: string | null; leaves?: Left[]; created?: string | null; spoken?: Spoken | null
   /** said aloud: shown on the watch page, but not among what happened */
   speech?: true
@@ -696,9 +698,7 @@ export function manifest(tier: Character['tier']): Manifest {
 
 const two = (n: number) => String(n).padStart(2, '0')
 /** Within a tile of any tile the building covers. */
-const standingAt = (c: Character, b: Building) =>
-  Math.abs(c.at.x - Math.max(b.at.x, Math.min(c.at.x, b.at.x + b.recipe.footprint - 1))) +
-  Math.abs(c.at.y - Math.max(b.at.y, Math.min(c.at.y, b.at.y + b.recipe.footprint - 1))) <= 1
+const standingAt = (c: Character, b: Building) => tilesFrom(c.at, b) <= 1
 const isOpen = (f: Facility, minutes: number) => {
   if (!f.hours) return true
   const hour = clockOf(minutes).hour
@@ -708,7 +708,7 @@ const isOpen = (f: Facility, minutes: number) => {
 type Here = { facility: Facility; building: Building; move: FacilityMove }
 type FacilityOffer = { ok: true; here: Here; params: Record<string, string[]> } | { ok: false; reason: string }
 
-/** Facility moves for where this character stands: offered, refused with a reason, and what is here to see. */
+/** Facility moves for where this character stands: offered, refused with a reason, and what is here and nearby to see. */
 function facilitiesHere(world: World, c: Character): { offers: Map<string, FacilityOffer>; lines: string[] } {
   const offers = new Map<string, FacilityOffer>()
   const lines: string[] = []
@@ -728,6 +728,8 @@ function facilitiesHere(world: World, c: Character): { offers: Map<string, Facil
       offers.set(move.spec.name, typeof offer === 'string' ? { ok: false, reason: offer } : { ok: true, here: { facility, building: b, move }, params: offer })
     }
   }
+  // Seen from within hearing, and so from standing there too: a facility shows it once, here or not.
+  for (const { facility, building } of facilitiesNear(world, c)) lines.push(...(facility.near?.(world, building, c) ?? []))
   return { offers, lines }
 }
 
@@ -817,7 +819,8 @@ function check(world: World, c: Character, spec: MoveSpec | undefined, offer: Of
   for (const [key, choices] of Object.entries(offer.params)) {
     if (spec.params[key]?.open) continue
     const given = params[key]
-    if (given === undefined && spec.params[key]?.optional) continue
+    // A setting that may be left out counts as left out when it is given blank.
+    if ((given === undefined || String(given).trim() === '') && spec.params[key]?.optional) continue
     const found = given === undefined ? null : resolveName(String(given), choices)
     // A choice may be shown with a note beside it, "north of the pond (1 wide)", and copied whole.
     const bare = given === undefined || found?.ok ? null : resolveName(String(given).replace(ANNOTATION, ''), choices)
@@ -838,7 +841,7 @@ function apply(world: World, c: Character, done: Done): ActResult {
   c.busyUntil = world.minutes + done.minutes
   c.doing = done.label
   c.body.mood = clamp(c.body.mood + done.moodDelta, -1, 1)
-  addEvent(world, done.event, done.speech, c.id)
+  if (done.event) addEvent(world, done.event, done.speech, c.id)
   return {
     success: true, message: done.message, moodDelta: done.moodDelta, minutes: done.minutes, label: done.label,
     heardBy: done.heardBy ?? [], addressed: done.addressed ?? null, leaves: done.leaves ?? [], created: done.created ?? null, spoken: done.spoken ?? null,

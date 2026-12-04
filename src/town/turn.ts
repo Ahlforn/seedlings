@@ -1,6 +1,7 @@
 /** One full turn of a mind: see, decide, act, record. And the reflection that writes the diary. */
 
 import type { BudgetKeeper } from '../budget/keeper.ts'
+import { noticedBy } from '../facilities/contract.ts'
 import type { FacilityServices } from '../facilities/contract.ts'
 import type { Config } from '../config.ts'
 import { WAIT, readDecision, readJson } from '../mind/decision.ts'
@@ -139,8 +140,9 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
     decision = readDecision(reply.text)
   }
   decision ??= WAIT
-  // The thread has now been seen; its lines stay new only if the model could not be asked.
+  // The thread has now been seen, and what facilities nearby showed; both stay new only if the model could not be asked.
   markRead(c)
+  noticedBy(world, c)
 
   store.touchMemories(recalled.map((r) => r.memory.id), world.minutes)
   store.matchMemories(recalled.filter((r) => r.shared >= 2).map((r) => r.memory.id), world.minutes)

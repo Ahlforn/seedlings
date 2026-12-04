@@ -3,7 +3,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import Database from 'better-sqlite3'
-import type { MemoryKind, Picture, World } from '../shared/types.ts'
+import type { MemoryKind, Notice, Picture, World } from '../shared/types.ts'
 
 export type { MemoryKind } from '../shared/types.ts'
 export type MindKind = 'want' | 'worry' | 'question' | 'promise'
@@ -65,6 +65,11 @@ export type Lookup = {
 
 /** Something the owner caused, or tried to. */
 export type OwnerEvent = { kind: string; settings: string; realTs: number; ok: boolean; message: string }
+
+/** Why a notice came down. */
+export type NoticeDown = 'taken down' | 'its time was up' | 'no room' | 'the board is gone'
+/** A notice as kept for good: downMinute and downWhy are null while it is up. */
+export type PinnedNotice = Notice & { downMinute: number | null; downWhy: NoticeDown | null }
 
 /** Whose spending to count, by character id. */
 export type SpendPool = { only: string } | { except: string }
@@ -140,6 +145,12 @@ export type Store = {
   addPicture(p: Picture): void
   /** newest first */
   gallery(limit: number): Picture[]
+  /** every notice ever pinned, kept after it comes down */
+  addNotice(n: Notice): void
+  /** records when and why it came down; a notice comes down once */
+  noticeDown(id: string, minute: number, why: NoticeDown): void
+  /** oldest first */
+  noticeHistory(): PinnedNotice[]
   addLine(l: SpokenLine): void
   /** what they said or heard from that minute on, oldest first */
   linesOf(characterId: string, fromMinute: number): SpokenLine[]
@@ -201,6 +212,10 @@ create table if not exists lines (
   hearers text not null, text text not null, place text not null, minute real not null, realTs integer not null
 );
 create index if not exists lines_by_minute on lines (minute);
+create table if not exists notices (
+  id text primary key, boardId text not null, byId text not null, byName text not null, kind text not null, heading text not null,
+  text text not null, mood text, shapes text not null, minute real not null, answering text, downMinute real, downWhy text
+);
 `
 
 const TURN_COLUMNS =
@@ -272,6 +287,9 @@ export function openStore(path: string): Store {
   const recentFinds = db.prepare("select characterId, realTs, worldMinutes, kind, words, outcome, title from lookups where outcome = 'found' and kind = 'topic' order by id desc limit ?")
   const addPicture = db.prepare('insert into pictures (id, placeId, byId, byName, title, mood, description, minute, shapes) values (?, ?, ?, ?, ?, ?, ?, ?, ?)')
   const gallery = db.prepare('select * from pictures order by rowid desc limit ?')
+  const addNotice = db.prepare('insert into notices (id, boardId, byId, byName, kind, heading, text, mood, shapes, minute, answering) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  const noticeDown = db.prepare('update notices set downMinute = ?, downWhy = ? where id = ? and downMinute is null')
+  const noticeHistory = db.prepare('select * from notices order by rowid')
   const addLine = db.prepare('insert into lines (speakerId, speaker, toId, hearers, text, place, minute, realTs) values (@speakerId, @speaker, @toId, @hearers, @text, @place, @minute, @realTs)')
   // json_each so that an id is matched whole: c1 is not c17.
   const linesOf = db.prepare('select * from lines where minute >= ? and (speakerId = ? or exists (select 1 from json_each(hearers) where value = ?)) order by minute, id')
@@ -338,6 +356,10 @@ export function openStore(path: string): Store {
     addPicture: (p) => { addPicture.run(p.id, p.placeId, p.by, p.byName, p.title, p.mood, p.description, p.minute, JSON.stringify(p.shapes)) },
     gallery: (limit) => (gallery.all(limit) as { id: string; placeId: string; byId: string; byName: string; title: string; mood: Picture['mood']; description: string; minute: number; shapes: string }[])
       .map((row) => ({ id: row.id, placeId: row.placeId, by: row.byId, byName: row.byName, title: row.title, mood: row.mood, description: row.description, minute: row.minute, shapes: JSON.parse(row.shapes) as Picture['shapes'] })),
+    addNotice: (n) => { addNotice.run(n.id, n.boardId, n.by, n.byName, n.kind, n.heading, n.text, n.mood, JSON.stringify(n.shapes), n.minute, n.answering) },
+    noticeDown: (id, minute, why) => { noticeDown.run(minute, why, id) },
+    noticeHistory: () => (noticeHistory.all() as (Omit<PinnedNotice, 'by' | 'shapes'> & { byId: string; shapes: string })[])
+      .map(({ byId, shapes, ...row }) => ({ ...row, by: byId, shapes: JSON.parse(shapes) as Notice['shapes'] })),
     addLine: (l) => { addLine.run({ ...l, hearers: JSON.stringify(l.hearers) }) },
     linesOf: (characterId, fromMinute) => (linesOf.all(fromMinute, characterId, characterId) as (Omit<SpokenLine, 'hearers'> & { hearers: string; id: number })[])
       .map(({ id: _id, ...row }) => ({ ...row, hearers: JSON.parse(row.hearers) as string[] })),

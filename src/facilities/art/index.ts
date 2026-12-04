@@ -4,7 +4,7 @@ import { MOODS, paint } from '../../shared/picture.ts'
 import { same } from '../../shared/names.ts'
 import { cleanText } from '../../shared/recipe.ts'
 import type { Picture, World } from '../../shared/types.ts'
-import { countUse, usesToday } from '../contract.ts'
+import { countUse, usesToday } from '../uses.ts'
 import type { Facility } from '../contract.ts'
 
 const TITLE_MAX = 40

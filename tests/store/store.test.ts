@@ -159,3 +159,23 @@ test('a memory with a key is renewed in place, one for each character and key', 
   s.dropMemories([first.id]); s.renewMemory('mo', 'slept-out', 'again', 'moment', 400)
   expect(s.memories('mo').filter((m) => m.key === 'slept-out').map((m) => m.text)).toEqual(['again'])
 })
+
+const notice = (over = {}) => ({ id: 'pn1', boardId: 'b9', by: 'c1', byName: 'Erin', kind: 'note' as const, heading: 'Supper', text: 'Stew at dusk.',
+  mood: null, shapes: [], minute: 600, answering: null, ...over })
+test('everything ever pinned is kept, with when and why it came down', () => {
+  const s = openStore(':memory:')
+  s.addNotice(notice()); s.addNotice(notice({ id: 'pn2', kind: 'poster', heading: 'Fair', text: '', mood: 'joyful', shapes: [{ kind: 'sun', x: 1, y: 2, size: 3, colour: '#fff', turn: 0 }] }))
+  s.addNotice(notice({ id: 'pn3', heading: 'Re: Supper', answering: 'pn1' }))
+  s.noticeDown('pn1', 700, 'taken down'); s.noticeDown('pn1', 800, 'the board is gone')    // what has come down stays as it came down
+  expect(s.noticeHistory()).toEqual([
+    { ...notice(), downMinute: 700, downWhy: 'taken down' },
+    { ...notice({ id: 'pn2', kind: 'poster', heading: 'Fair', text: '', mood: 'joyful', shapes: [{ kind: 'sun', x: 1, y: 2, size: 3, colour: '#fff', turn: 0 }] }), downMinute: null, downWhy: null },
+    { ...notice({ id: 'pn3', heading: 'Re: Supper', answering: 'pn1' }), downMinute: null, downWhy: null },
+  ])
+})
+test('a database from stage 3 gains the notices table', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'seedlings-')), 'old.db')
+  new Database(path).close()
+  const s = openStore(path); s.addNotice(notice()); s.close()
+  expect(openStore(path).noticeHistory()).toHaveLength(1)
+})

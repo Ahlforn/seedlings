@@ -83,6 +83,8 @@ export function createWorld(seed: number): World {
     populationLimit: 0,
     weatherHeldUntil: 0,
     pictures: [],
+    notices: [],
+    noticesSeen: {},
     uses: {},
     wokeOut: [],
     nextId: 4,
@@ -129,6 +131,8 @@ export function migrateWorld(world: World): World {
   world.populationLimit ??= 0
   world.weatherHeldUntil ??= 0
   world.pictures ??= []
+  world.notices ??= []
+  world.noticesSeen ??= {}
   world.uses ??= {}
   world.wokeOut ??= []
   for (const b of world.buildings) {

@@ -57,6 +57,24 @@ export type Picture = {
   minute: number
   shapes: Shape[]
 }
+/** A note or poster on a notice board. A poster's heading is its title, its text the line on it. */
+export type Notice = {
+  id: string
+  /** the board it is pinned to */
+  boardId: string
+  by: string
+  byName: string
+  kind: 'note' | 'poster'
+  /** unique on its board, whatever its case */
+  heading: string
+  text: string
+  /** posters only */
+  mood: Mood | null
+  shapes: Shape[]
+  minute: number
+  /** the id of the notice this answers, or null */
+  answering: string | null
+}
 
 /** hunger and tiredness run 0..1, mood runs -1..1 */
 export type Body = { hunger: number; tiredness: number; mood: number }
@@ -124,6 +142,10 @@ export type World = {
   weatherHeldUntil: number
   /** pictures hanging in art places */
   pictures: Picture[]
+  /** notices up on boards, oldest first; those taken down are only in the store */
+  notices: Notice[]
+  /** the world minute a character last saw a board, keyed `${boardId}:${characterId}` */
+  noticesSeen: Record<string, number>
   /** daily use counters for facility limits, keyed e.g. 'cafe' or 'art:<character id>' */
   uses: Record<string, { day: number; count: number }>
   /** nights out just ended, waiting for the scheduler to make memories of them */

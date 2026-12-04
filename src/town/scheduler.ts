@@ -4,6 +4,7 @@
  * call cost is always recorded before the next one is made.
  */
 
+import { tidyFacilities } from '../facilities/contract.ts'
 import { MINDS } from '../mind/tiers.ts'
 import { shouldReflect } from '../mind/reflect.ts'
 import { ModelError, REQUEST_TIMEOUT_MS } from '../model/client.ts'
@@ -216,6 +217,7 @@ export function createScheduler(deps: TownDeps): Scheduler {
       const elapsed = Math.min(realElapsedMs, 2 * config.tickMs + calledMs)
       calledMs = 0
       advance(world, worldMinutesFor(elapsed, config.daysPerRealDay))
+      tidyFacilities(world, deps.services)
 
       // Each is let go only once it is written, so a night is not lost when the database cannot be.
       while (world.wokeOut.length > 0) {

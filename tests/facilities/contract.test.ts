@@ -3,7 +3,10 @@ import { act, actAny, manifest, observe } from '../../src/world/seam.ts'
 import { placeFacility } from '../../src/world/owner.ts'
 import { candidateSites } from '../../src/world/sites.ts'
 import { FACILITIES } from '../../src/facilities/index.ts'
-import { countUse, usesToday } from '../../src/facilities/contract.ts'
+import { countUse, noticedBy, usesToday } from '../../src/facilities/contract.ts'
+import type { Facility } from '../../src/facilities/contract.ts'
+import { createScheduler } from '../../src/town/scheduler.ts'
+import { deps } from '../town/helpers.ts'
 import { openStore } from '../../src/store/store.ts'
 import type { World } from '../../src/shared/types.ts'
 import { addInhabitant } from '../world/helpers.ts'
@@ -77,4 +80,45 @@ test('daily uses count per in-world day from 06:00', () => {
   countUse(w, 'cafe'); countUse(w, 'cafe'); expect(usesToday(w, 'cafe')).toBe(2)
   advance(w, 19 * 60); expect(usesToday(w, 'cafe')).toBe(2)          // 05:00 the next morning
   advance(w, 60); expect(usesToday(w, 'cafe')).toBe(0)               // 06:00: a new day
+})
+
+// ---- Stage 4: what is seen from nearby, and tidying ----
+/** A lamp two tiles wide, seen from nearby; it records who noticed it and when it was tidied. */
+const noticed: string[] = []
+const tidied: number[] = []
+const LAMP: Facility = {
+  kind: 'lamp', name: 'a lamp', about: 'a light to see by',
+  look: { footprint: 2, floors: 1, wall: 'yellow', roof: 'flat', roofColour: 'yellow', door: false, windows: 0, sign: '', extras: [] },
+  hours: null, moves: [],
+  near: (_world, b, c) => [`${b.name} glows for ${c.name}.`],
+  noticed: (_world, b, c) => { noticed.push(`${c.name} at ${b.name}`) },
+  tidy: (world) => { tidied.push(world.minutes) },
+}
+test('what a facility shows from nearby is seen within four tiles of any of its tiles, while it is in use', () => {
+  FACILITIES.push(LAMP)
+  try {
+    const w = createWorld(1); w.minutes = 10 * 60
+    expect(placeFacility(w, 'lamp', candidateSites(w).find((s) => s.maxFootprint >= 2)!.name, 'Lamp').ok).toBe(true)
+    const b = w.buildings.at(-1)!
+    const left = b.at.x >= 5 ? -1 : 1
+    const mo = addInhabitant(w, 'Mo', { x: left < 0 ? b.at.x - 4 : b.at.x + 5, y: b.at.y })        // four tiles from the nearer tile
+    expect(observe(w, mo.id).here).toEqual(['Lamp glows for Mo.'])
+    mo.at = { x: mo.at.x + left, y: mo.at.y }; expect(observe(w, mo.id).here).toEqual([])
+    mo.at = { ...b.at }; expect(observe(w, mo.id).here).toEqual(['Lamp glows for Mo.'])          // standing there, seen once
+    noticedBy(w, mo); expect(noticed).toEqual(['Mo at Lamp'])
+    b.closed = true; expect(observe(w, mo.id).here).toEqual([])
+    noticedBy(w, mo); expect(noticed).toEqual(['Mo at Lamp'])
+  } finally {
+    FACILITIES.splice(FACILITIES.indexOf(LAMP), 1)
+  }
+})
+test('every facility kind is tidied each step, whether or not one stands', async () => {
+  FACILITIES.push(LAMP)
+  try {
+    const d = deps([]); for (const c of d.world.characters) c.asleep = true
+    await createScheduler(d).step(5000)
+    expect(tidied).toEqual([d.world.minutes])
+  } finally {
+    FACILITIES.splice(FACILITIES.indexOf(LAMP), 1)
+  }
 })
