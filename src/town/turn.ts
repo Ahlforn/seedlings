@@ -207,7 +207,7 @@ const NEAR = /^[^,]+, (in arm's reach|a few steps away)/
 
 /**
  * The people and places of the day: everyone spoken to or by, everyone who was near on a turn, and the places of the
- * lines and of what was done. Whoever is writing is left out.
+ * lines and of what was done (what was seen on a board, in a café or on a picture is not a place). Whoever is writing is left out.
  */
 function dayOf(store: Store, characterId: string, lines: SpokenLine[], names: Record<string, string>, from: number): { people: string[]; places: string[] } {
   const people = new Set<string>()
@@ -219,7 +219,6 @@ function dayOf(store: Store, characterId: string, lines: SpokenLine[], names: Re
   for (const turn of store.turnsSince(characterId, from)) {
     const seen = readJson(turn.observation) as Partial<Observation> | null
     for (const person of seen?.people ?? []) if (NEAR.test(person)) people.add(person.slice(0, person.indexOf(',')))
-    for (const thing of seen?.here ?? []) places.add(thing)
     const decision = readJson(turn.decision) as Partial<Decision> | null
     for (const move of decision?.moves ?? []) if (typeof move.params?.target === 'string') places.add(move.params.target)
   }

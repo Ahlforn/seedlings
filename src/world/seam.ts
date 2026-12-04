@@ -258,7 +258,10 @@ const shutWords = (b: Building) => `${b.name} is ${b.closed ? 'closed' : 'broken
 function misnamed(world: World, key: string, given: string | undefined, choices: string[], matches: string[] = []): string {
   if (given !== undefined && matches.length > 1) return `"${cleanText(given, 40)}" could be ${matches.join(' or ')}. Say which.`
   // Naming a building that is shut or broken gets told so, rather than a list it is missing from.
-  const shut = given === undefined ? undefined : world.buildings.find((b) => finished(b) && !inUse(b) && same(b.name, given))
+  // Resolved as choices are, so that "Snug." or a part of the name is found too.
+  const shutOnes = world.buildings.filter((b) => finished(b) && !inUse(b))
+  const named = given === undefined ? null : resolveName(given, shutOnes.map((b) => b.name))
+  const shut = named?.ok ? shutOnes.find((b) => b.name === named.name) : undefined
   if (shut) return shutWords(shut)
   const shown = given === undefined ? 'nothing' : `"${cleanText(given, 40)}"`
   return `For ${key} you gave ${shown}. Choose one of: ${choices.join(', ') || 'nothing is available'}.`
@@ -269,6 +272,9 @@ const destinations = (world: World, c: Character): { name: string; at: Tile }[] 
   ...things(world, c),
   ...others(world, c).map((other) => ({ name: other.name, at: other.at })),
 ]
+
+/** Said to nobody in particular: "everyone", "all", "anyone" and the like, with any stop after them. */
+const EVERYONE = /^(anyone|everyone|everybody|all)[\s.,;:!?'"”’)\]]*$/i
 
 const MOVES: MoveDef[] = [
   {
@@ -610,7 +616,7 @@ const MOVES: MoveDef[] = [
       const hearers = withinHearing(world, c)
       // The name is read over everyone in town. Words are said aloud whoever is near; only who hears them depends on that.
       const given = (params.to ?? '').trim()
-      const found = given === '' || same(given, 'anyone') ? null : resolveName(given, others(world, c).map((other) => other.name))
+      const found = given === '' || EVERYONE.test(given) ? null : resolveName(given, others(world, c).map((other) => other.name))
       const named = found?.ok ? find(others(world, c), found.name)! : null
       const to = named && hearers.includes(named) ? named : null
       const notes: string[] = []

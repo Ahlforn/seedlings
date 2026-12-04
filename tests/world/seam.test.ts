@@ -183,6 +183,11 @@ test('speaking to a sleeper, to nobody near, and to nobody the town knows', () =
   expect(say('anyone').message).toBe('You say: "Hello" Nobody is near enough to hear.')
   expect(say('Bertram').message).toBe('You say: "Hello" There is nobody here called Bertram. Nobody is near enough to hear.')
 })
+test.each(['everyone', 'Everybody.', 'ALL', 'Anyone!', 'anyone,'])('speaking to %j is speaking to anyone', (to) => {
+  const w = createWorld(1); const pip = character(w, PIP_ID); const mo = addInhabitant(w, 'Mo', pip.at)
+  const r = act(w, PIP_ID, { action: 'speak', params: { to, text: 'Hello' } })
+  expect(r).toMatchObject({ success: true, addressed: null, heardBy: [mo.id], message: 'You say: "Hello"' })
+})
 test('a name that fits two people is said to anyone', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID); addInhabitant(w, 'Old Fen', pip.at); addInhabitant(w, 'Fen Lane', pip.at)
   const r = act(w, PIP_ID, { action: 'speak', params: { to: 'Fen', text: 'Hello' } })

@@ -79,6 +79,7 @@ test('sleep with no target or an unknown one is refused with the choices', () =>
   const two = home(w, 'Old Snug'); two.closed = true
   expect(act(w, mo.id, { action: 'sleep', params: { target: 'Old Snug' } }).message).toBe('Old Snug is closed.')
   expect(act(w, mo.id, { action: 'sleep', params: { target: 'old' } }).message).toBe('Old Snug is closed.')
+  for (const given of ['Old Snug.', 'the old snug!']) expect(act(w, mo.id, { action: 'sleep', params: { target: given } }).message).toBe('Old Snug is closed.')
   home(w, 'Old Nook')
   expect(act(w, mo.id, { action: 'sleep', params: { target: 'old' } }).message).toBe('"old" could be Old Snug or Old Nook. Say which.')
   expect(mo.asleep).toBe(false)

@@ -41,6 +41,7 @@ test('a big broken building takes a third of its work to mend', () => {
 test('a broken building is not a place to eat, and starting new sites ignores it', () => {
   const w = createWorld(1); home(w, 'Kitchen', { purpose: 'food' }); breakBuilding(w, 'Kitchen'); character(w, PIP_ID).body.hunger = 0.7
   expect(act(w, PIP_ID, { action: 'eat', params: { target: 'Kitchen' } }).message).toBe('Kitchen is broken.')
+  for (const given of ['Kitchen.', 'the kitchen!', 'kitchen, ']) { character(w, PIP_ID).busyUntil = 0; expect(act(w, PIP_ID, { action: 'eat', params: { target: given } }).message).toBe('Kitchen is broken.') }
   home(w, 'Shed', { workLeft: 2 })
   expect(observe(w, PIP_ID).available.map((m) => m.name)).toContain('start_building')
 })
