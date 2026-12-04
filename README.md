@@ -37,10 +37,11 @@ npm run smoke
 ```
 
 This makes one real request and prints what it cost. When there is a town on disk, it then replays the
-newest recorded turn of Pip and of the inhabitants five times each (reading the database, writing
-nothing, and recording nothing in the ledger), and prints for each the mean allowance and output, and how
+newest recorded turn of Pip and of the inhabitants five times each (the database is opened read-only, which can still leave SQLite side files, and nothing is added to
+the ledger), and prints for each the mean allowance and output, and how
 many calls a day the allowance lets that tier make. If Pip comes out under 120 it suggests
-`SEEDLINGS_PIP_EFFORT=low`. These are real requests and count against your plan. `billingSource` should be `go`. If it says
+`SEEDLINGS_PIP_EFFORT=low`. Both the check and the replay are real requests and count against your plan. If the check is charged to
+your balance, the replay is skipped. `billingSource` should be `go`. If it says
 `balance`, turn **Extra Usage** off on the OpenCode Go page before running the town: with it on, the
 town could be charged beyond your plan. If the town ever sees a reply charged to your balance it
 stops thinking and says so on the page.
@@ -154,7 +155,7 @@ docker compose logs -f
   needs to belong to you.
 - **Another port on the host:** add `SEEDLINGS_HOST_PORT=` to `.env`. Inside the container the port and
   the database path are fixed, so `PORT` and `SEEDLINGS_DB` in `.env` are ignored there.
-- **Updating:** `git pull && docker compose up -d --build`. Stopping waits up to 200 seconds for a model
+- **Updating:** `git pull && docker compose up -d --build`. Stopping waits up to 240 seconds for a model
   call in flight, so the world is saved before the container exits.
 - **Checking your key:** `docker compose run --rm seedlings node scripts/smoke.ts`.
 - **Backups:** copy `./data` while the container is stopped, or use `sqlite3 data/seedlings.db ".backup backup.db"`

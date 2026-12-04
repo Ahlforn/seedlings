@@ -35,7 +35,7 @@ services:
     # A small init forwards the stop signal, so the town saves the world before it exits.
     init: true
     # Stopping waits for any model call in flight, which can take up to three minutes.
-    stop_grace_period: 200s
+    stop_grace_period: 240s
     read_only: true
     tmpfs:
       - /tmp

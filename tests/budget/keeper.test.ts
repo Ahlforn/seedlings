@@ -117,9 +117,14 @@ test('the town supports one inhabitant until it knows what they cost', () => {
 test('the population counts on seventy-five thoughts each', () => {
   const { k } = town({ t: t0 }, { n: 1 })
   for (let i = 0; i < 20; i++) k.record('c4', used(0.0016))
-  expect(k.supportable()).toBe(12)          // 60 × 0.75 / 30 = 1.5 a day; 1.5 / (0.0016 × 75) = 12.5
+  expect(k.supportable()).toBe(12)          // 60 Ã— 0.75 / 30 = 1.5 a day; 1.5 / (0.0016 Ã— 75) = 12.5
   for (let i = 0; i < 20; i++) k.record('c4', used(0.002))
   expect(k.supportable()).toBe(10)
+})
+test('however cheap the thoughts, twelve is the most', () => {
+  const { k } = town({ t: t0 }, { n: 1 })
+  for (let i = 0; i < 20; i++) k.record('c4', used(0.0001))
+  expect(k.supportable()).toBe(12)          // 1.5 / (0.0001 Ã— 75) = 200 would fit
 })
 test('Pip spending does not count as inhabitant history', () => {
   const { k } = town({ t: t0 }, { n: 0 })

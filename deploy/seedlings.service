@@ -23,6 +23,8 @@ EnvironmentFile=/opt/seedlings/.env
 ExecStart=/usr/bin/npm start
 Restart=on-failure
 RestartSec=10
+# Stopping waits for any model call in flight, which can take up to three minutes.
+TimeoutStopSec=240
 NoNewPrivileges=true
 ProtectSystem=full
 PrivateTmp=true

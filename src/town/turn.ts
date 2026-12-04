@@ -28,6 +28,8 @@ export type TownDeps = {
   now: () => number
   /** what facilities may use */
   services: FacilityServices
+  /** true once the town has been asked to stop; no further model call is then made */
+  stopping?: () => boolean
 }
 export type TurnOutcome = {
   turnId: number
@@ -129,7 +131,7 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
   let decision: Decision | null = null
   for (let attempt = 0; attempt < 2 && !decision; attempt++) {
     // The first reply may have used up the budget, or been charged to balance: then there is no second ask.
-    if (attempt > 0 && !budget.status(mind.pool).canThink) break
+    if (attempt > 0 && (deps.stopping?.() || !budget.status(mind.pool).canThink)) break
     const reply = await model.complete({ model: modelName, system, user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: effortFor(c, config) })
     budget.record(characterId, reply.usage)
     refuseIfCutOff(reply)

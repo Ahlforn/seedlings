@@ -6,7 +6,7 @@
 
 import { MINDS } from '../mind/tiers.ts'
 import { shouldReflect } from '../mind/reflect.ts'
-import { ModelError } from '../model/client.ts'
+import { ModelError, REQUEST_TIMEOUT_MS } from '../model/client.ts'
 import type { Character } from '../shared/types.ts'
 import { START_MINUTES, clockOf, worldMinutesFor } from '../world/clock.ts'
 import { PIP_ID, advance } from '../world/world.ts'
@@ -87,6 +87,19 @@ export function createScheduler(deps: TownDeps): Scheduler {
   let calledMs = 0
   let inFlight: Promise<void> = Promise.resolve()
 
+  /**
+   * Awaits a model call and counts the time it took, failed or not. A process suspended inside a call
+   * must not count the whole suspension, so one call is counted at no more than twice its timeout.
+   */
+  async function timed<T>(call: () => Promise<T>): Promise<T> {
+    const asked = deps.now()
+    try {
+      return await call()
+    } finally {
+      calledMs += Math.max(0, Math.min(deps.now() - asked, 2 * REQUEST_TIMEOUT_MS))
+    }
+  }
+
   function mindOf(id: string): Mind {
     let mind = minds.get(id)
     if (!mind) {
@@ -151,17 +164,14 @@ export function createScheduler(deps: TownDeps): Scheduler {
     })
     if (!due || stopping || !budget.status(MINDS[c.tier].pool).canThink) return
 
-    const asked = deps.now()
     try {
-      await runReflection(deps, c.id, endOfDay)
-      calledMs += deps.now() - asked
+      await timed(() => runReflection(deps, c.id, endOfDay))
       mind.finishedSinceDiary = false
       if (mind.owedDay !== null) store.setFlag(dayEndedFlag(c.id), mind.owedDay)
       mind.owedDay = null
       mind.reflectFailures = 0
       mind.reflectTrouble = ''
     } catch (error) {
-      calledMs += deps.now() - asked
       mind.reflectFailures += 1
       mind.nextReflectAt = deps.now() + backoff(error, mind.reflectFailures)
       mind.reflectTrouble = message(error)
@@ -175,15 +185,12 @@ export function createScheduler(deps: TownDeps): Scheduler {
   }
 
   async function think(c: Character): Promise<void> {
+    if (stopping) return
     const line = lines[c.tier]
     let outcome: TurnOutcome
-    if (stopping) return
-    const asked = deps.now()
     try {
-      outcome = await runTurn(deps, c.id)
-      calledMs += deps.now() - asked
+      outcome = await timed(() => runTurn({ ...deps, stopping: () => stopping }, c.id))
     } catch (error) {
-      calledMs += deps.now() - asked
       line.failures += 1
       const wait = backoff(error, line.failures)
       line.waitUntil = deps.now() + wait

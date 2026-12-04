@@ -394,3 +394,11 @@ test('a new item that says nearly the same renews an old one of another kind', a
   await entry(d, 500, bedtime({ mind: [{ kind: 'promise', text: 'Meet Mira by the well at first light' }] }))
   expect(d.store.openMindItems(PIP_ID).map((i) => i.id)).toEqual([old])
 })
+
+test('a town asked to stop does not ask again after an unreadable reply, and the turn is still recorded', async () => {
+  const d = deps(['nonsense', waitReply]); let stop = false
+  const model = { requests: [] as unknown[], async complete(req: unknown) { this.requests.push(req); stop = true; return { text: 'nonsense', usage: { allowance: 0.01, inputTokens: 1, outputTokens: 1, billingSource: 'go' }, finishReason: 'stop' } } }
+  const out = await runTurn({ ...d, model, stopping: () => stop } as typeof d, PIP_ID)
+  expect(model.requests).toHaveLength(1)
+  expect(JSON.parse(d.store.getTurn(out.turnId)!.decision).moves[0].action).toBe('wait')
+})

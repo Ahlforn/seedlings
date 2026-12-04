@@ -346,3 +346,24 @@ test('a town asked to stop makes no further call in the step it is in', async ()
   await s.step(5000)
   expect(model.requests).toHaveLength(1)
 })
+test('a suspension inside a call is not lived through', async () => {
+  const d = deps([])
+  const away = scriptedClient([() => { d.clock.t += 8 * 3_600_000; return wait }], true)
+  const s = createScheduler({ ...d, model: away })
+  await s.step(5000); const before = d.world.minutes
+  await s.step(8 * 3_600_000)
+  expect(d.world.minutes - before).toBeLessThanOrEqual(worldMinutesFor(2 * 180_000 + 2 * 5000, 4) + 1e-9)
+})
+test('the time a failed call took, and a diary took, counts too', async () => {
+  const d = deps([])
+  const failing = scriptedClient([() => { d.clock.t += 40_000; throw new ModelError('down') }], true)
+  const s = createScheduler({ ...d, model: failing })
+  await s.step(5000); await s.step(45_000)
+  expect(d.world.minutes - 360).toBeCloseTo(worldMinutesFor(50_000, 4))
+  const e = deps([]); character(e.world, PIP_ID).body.tiredness = 0.8; e.world.minutes = 22 * 60
+  const sleepy = scriptedClient([sleepReply, () => { e.clock.t += 40_000; return diaryReply }])
+  const s2 = createScheduler({ ...e, model: sleepy })
+  await s2.step(5000); const before = e.world.minutes
+  await s2.step(45_000)
+  expect(e.world.minutes - before).toBeCloseTo(worldMinutesFor(45_000, 4))
+})

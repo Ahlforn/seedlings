@@ -52,6 +52,9 @@ type ChatResponse = {
 const amount = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 
+/** How long a request may take before it is given up. */
+export const REQUEST_TIMEOUT_MS = 180_000
+
 export function openAiClient(opts: {
   baseUrl: string
   apiKey: string
@@ -61,7 +64,7 @@ export function openAiClient(opts: {
   timeoutMs?: number
 }): ModelClient {
   const send = opts.fetch ?? fetch
-  const timeoutMs = opts.timeoutMs ?? 180_000
+  const timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS
 
   return {
     async complete(req) {
