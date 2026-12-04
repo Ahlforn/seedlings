@@ -50,6 +50,15 @@ p { margin: 0; }
 .gallery canvas { flex: none; border-radius: 6px; border: 3px solid #e9dcc0; background: #fff; }
 .gallery div { display: grid; gap: 2px; font-size: 13px; min-width: 0; }
 .gallery time { font-size: 12px; color: var(--quiet); }
+.board { margin: 0 0 14px; }
+.board:focus-visible { outline: 2px solid var(--leaf); outline-offset: 4px; }
+.board h3 { font-size: 14px; margin: 0 0 6px; }
+.notices, .answers { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.notices > li { display: flex; gap: 10px; align-items: flex-start; }
+.notices canvas { flex: none; border-radius: 6px; border: 3px solid #e9dcc0; background: #fff; }
+.notices > li > div { display: grid; gap: 2px; font-size: 13px; min-width: 0; }
+.notices time { font-size: 12px; color: var(--quiet); }
+.answers { margin: 4px 0 0 14px; padding-left: 10px; border-left: 2px solid var(--line); gap: 6px; }
 .event-open { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--warn); background: transparent; color: var(--warn); cursor: pointer; }
 .event-dialog { width: min(420px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 18px; }
 .event-dialog::backdrop { background: rgba(10, 16, 24, 0.6); }

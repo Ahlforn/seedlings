@@ -9,7 +9,7 @@ import { openStore } from '../../src/store/store.ts'
 import type { Store } from '../../src/store/store.ts'
 import { createWorld } from '../../src/world/world.ts'
 import type { World } from '../../src/shared/types.ts'
-import { addInhabitant } from '../world/helpers.ts'
+import { addInhabitant, home } from '../world/helpers.ts'
 import { createBudgetKeeper, DEFAULT_PACING } from '../../src/budget/keeper.ts'
 
 let server: Server; let store: Store; let world: World; let base = ''; let port = 0; let cookie = ''; let trouble = ''
@@ -160,6 +160,23 @@ test('the gallery is in the state, newest first', async () => {
   expect(s.gallery.map((g: { title: string }) => g.title)).toEqual(['Newer', 'Older'])
   expect(s.gallery[0]).toMatchObject({ byName: 'Mo', mood: 'calm', description: 'd', clock: '08:20, day 1' })
   expect(s.gallery[0].shapes).toHaveLength(1)
+})
+
+// ---- Stage 4: the notice board ----
+test('the state carries each board with its notices and their answers', async () => {
+  const board = home(world, 'Board', { facility: 'board' })
+  const up = (id: string, heading: string, minute: number, answering: string | null = null, kind: 'note' | 'poster' = 'note') => world.notices.push({
+    id, boardId: board.id, by: 'c4', byName: 'Mo', kind, heading, text: `text of ${heading}`, mood: kind === 'poster' ? 'calm' : null,
+    shapes: kind === 'poster' ? [{ kind: 'circle', x: 50, y: 50, size: 10, colour: '#ffffff', turn: 0 }] : [], minute, answering })
+  up('n1', 'Older', 400); up('n2', 'Supper', 500, null, 'poster'); up('n3', 'Re: Older', 450, 'n1'); up('n4', 'Re 2', 460, 'n1')
+  const s = await getJson('/api/state')
+  expect(s.boards).toHaveLength(1)
+  expect(s.boards[0]).toMatchObject({ id: board.id, name: board.name })
+  expect(s.boards[0].notices.map((n: { heading: string }) => n.heading)).toEqual(['Supper', 'Older'])
+  expect(s.boards[0].notices[0]).toMatchObject({ kind: 'poster', mood: 'calm', byName: 'Mo', clock: '08:20, day 1', answers: [] })
+  expect(s.boards[0].notices[0].shapes).toHaveLength(1)
+  expect(s.boards[0].notices[1].answers.map((a: { id: string }) => a.id)).toEqual(['n3', 'n4'])
+  expect(s.boards[0].notices[1].answers[0]).toMatchObject({ byName: 'Mo', text: 'text of Re: Older' })
 })
 
 // ---- Stage 3: the café ----

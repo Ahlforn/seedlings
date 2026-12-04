@@ -112,8 +112,31 @@ function face(ctx: CanvasRenderingContext2D, f: Face): void {
   ctx.restore()
 }
 
-function building(ctx: CanvasRenderingContext2D, b: Building, origin: Point): void {
-  for (const f of buildingFaces(b, origin)) face(ctx, f)
+const PAPERS_MAX = 4
+const PAPER_COLOURS = ['#fff8e6', '#f3e2b3', '#e6f0dc', '#f5d9d0']
+
+/** Up to four small papers on a board's left wall, none when nothing hangs there. */
+function papers(ctx: CanvasRenderingContext2D, faces: Face[], count: number): void {
+  const wall = faces[0]?.points
+  if (!wall || count === 0) return
+  const [left, front, , topLeft] = wall
+  const at = (u: number, v: number): Point => ({
+    x: left.x + (front.x - left.x) * u + (topLeft.x - left.x) * v,
+    y: left.y + (front.y - left.y) * u + (topLeft.y - left.y) * v,
+  })
+  const shown = Math.min(count, PAPERS_MAX)
+  for (let i = 0; i < shown; i++) {
+    const u = 0.14 + (i % 2) * 0.4
+    const v = i < 2 ? 0.5 : 0.12
+    const a = at(u, v); const b = at(u + 0.3, v); const c = at(u + 0.3, v + 0.32); const d = at(u, v + 0.32)
+    polygon(ctx, [a, b, c, d], PAPER_COLOURS[i], 'rgba(0,0,0,0.35)')
+  }
+}
+
+function building(ctx: CanvasRenderingContext2D, b: Building, origin: Point, hanging = 0): void {
+  const faces = buildingFaces(b, origin)
+  for (const f of faces) face(ctx, f)
+  if (b.facility === 'board' && b.workLeft === 0) papers(ctx, faces, hanging)
   if (b.workLeft > 0) {
     const c = tileToScreen({ x: b.at.x + b.recipe.footprint / 2, y: b.at.y + b.recipe.footprint / 2 }, origin)
     ctx.fillStyle = 'rgba(40,30,20,0.75)'
@@ -298,6 +321,21 @@ export function characterAt(state: StateView, p: Point, width: number, height: n
   return null
 }
 
+const BOARD_PAD = 4
+
+/** The id of the notice board drawn under a point on the canvas, or null. A character drawn in front wins. */
+export function boardAt(state: StateView, p: Point, width: number, height: number): string | null {
+  if (characterAt(state, p, width, height)) return null
+  const origin = originFor(state, width, height)
+  for (const b of state.buildings) {
+    if (b.facility !== 'board' || b.workLeft > 0 || !state.boards.some((x) => x.id === b.id)) continue
+    const points = buildingFaces(b, origin).flatMap((f) => f.points)
+    const xs = points.map((q) => q.x); const ys = points.map((q) => q.y)
+    if (p.x >= Math.min(...xs) - BOARD_PAD && p.x <= Math.max(...xs) + BOARD_PAD && p.y >= Math.min(...ys) - BOARD_PAD && p.y <= Math.max(...ys) + BOARD_PAD) return b.id
+  }
+  return null
+}
+
 export function drawTown(ctx: CanvasRenderingContext2D, state: StateView, width: number, height: number, selected = ''): void {
   ctx.clearRect(0, 0, width, height)
   const origin = originFor(state, width, height)
@@ -309,7 +347,7 @@ export function drawTown(ctx: CanvasRenderingContext2D, state: StateView, width:
     ...state.features.map((f) => ({ at: f.at, draw: () => feature(ctx, f, origin) })),
     ...state.buildings.map((b) => ({
       at: { x: b.at.x + b.recipe.footprint - 1, y: b.at.y + b.recipe.footprint - 1 },
-      draw: () => building(ctx, b, origin),
+      draw: () => building(ctx, b, origin, state.boards.find((x) => x.id === b.id)?.notices.length ?? 0),
     })),
     ...placements(state).map(({ c, at }) => {
       const draw = () => {

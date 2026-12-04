@@ -193,6 +193,15 @@ export type StateView = {
   }
   /** the newest pictures, hanging or taken down, newest first */
   gallery: { id: string; title: string; byName: string; mood: Mood; description: string; clock: string; shapes: Shape[] }[]
+  /** each notice board with what is up on it: newest first, answers under what they answer, oldest first */
+  boards: {
+    id: string
+    name: string
+    notices: {
+      id: string; kind: 'note' | 'poster'; heading: string; byName: string; text: string; mood: Mood | null; shapes: Shape[]; clock: string
+      answers: { id: string; byName: string; text: string; clock: string }[]
+    }[]
+  }[]
   population: { count: number; limit: number }
   /** trouble is why thinking or saving is failing right now, or empty */
   budget: { leftToday: number; canThink: boolean; reason: string; trouble: string }

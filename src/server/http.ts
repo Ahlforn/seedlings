@@ -63,6 +63,21 @@ const TROUBLE_MAX = 160
 
 const nameOf = (world: World, id: string) => world.characters.find((c) => c.id === id)?.name ?? 'someone who has gone'
 
+/** Finished notice boards with what hangs on them. An answer is shown under its notice and not on its own. */
+function boardsView(world: World): StateView['boards'] {
+  return world.buildings.filter((b) => b.facility === 'board' && b.workLeft === 0).map((b) => {
+    const here = world.notices.filter((n) => n.boardId === b.id)
+    return {
+      id: b.id,
+      name: b.name,
+      notices: here.filter((n) => n.answering === null).reverse().map((n) => ({
+        id: n.id, kind: n.kind, heading: n.heading, byName: n.byName, text: n.text, mood: n.mood, shapes: n.shapes, clock: clockOf(n.minute).label,
+        answers: here.filter((a) => a.answering === n.id).map((a) => ({ id: a.id, byName: a.byName, text: a.text, clock: clockOf(a.minute).label })),
+      })),
+    }
+  })
+}
+
 export function stateView(world: World, store: Store, budget: BudgetKeeper, thoughtOf: (id: string) => string, trouble = ''): StateView {
   const clock = clockOf(world.minutes)
   const status = budget.status('town')
@@ -106,6 +121,7 @@ export function stateView(world: World, store: Store, budget: BudgetKeeper, thou
     gallery: store.gallery(GALLERY_SHOWN).map((p) => ({
       id: p.id, title: p.title, byName: p.byName, mood: p.mood, description: p.description, clock: clockOf(p.minute).label, shapes: p.shapes,
     })),
+    boards: boardsView(world),
     budget: {
       leftToday: status.leftTodayFraction,
       canThink: status.canThink,

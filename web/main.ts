@@ -1,8 +1,8 @@
 /** The watch page: loads the town's state, follows the live stream, and redraws. */
 
 import type { StateView } from '../src/shared/types.ts'
-import { characterAt, drawTown } from './draw.ts'
-import { onSelect, select, selectedId, showDiary, showState } from './panel.ts'
+import { boardAt, characterAt, drawTown } from './draw.ts'
+import { onSelect, select, selectedId, showBoard, showDiary, showState } from './panel.ts'
 import { setupEvents } from './events.ts'
 
 const RECONNECT_MS = 3000
@@ -53,8 +53,13 @@ onSelect(() => {
 canvas.addEventListener('click', (event) => {
   if (!latest) return
   const box = canvas.getBoundingClientRect()
-  const id = characterAt(latest, { x: event.clientX - box.left, y: event.clientY - box.top }, canvas.clientWidth, canvas.clientHeight)
-  if (!id) return
+  const at = { x: event.clientX - box.left, y: event.clientY - box.top }
+  const id = characterAt(latest, at, canvas.clientWidth, canvas.clientHeight)
+  if (!id) {
+    const board = boardAt(latest, at, canvas.clientWidth, canvas.clientHeight)
+    if (board) showBoard(board)
+    return
+  }
   select(id)
   paint()
   refreshDiary()

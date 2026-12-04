@@ -1,6 +1,6 @@
 /** The side panel and top bar. Everything a model wrote is set with textContent, never as markup. */
 
-import type { DiaryView, StateView, TraceView } from '../src/shared/types.ts'
+import type { DiaryView, Shape, StateView, TraceView } from '../src/shared/types.ts'
 import { drawPicture } from './draw.ts'
 
 type Person = StateView['characters'][number]
@@ -100,6 +100,7 @@ export function showState(state: StateView): void {
     byId('cafe').textContent = `${cafe.today} ${cafe.today === 1 ? 'lookup' : 'lookups'} today, ${cafe.total} in all: ${cafe.missing} found nothing, ${cafe.failed} could not connect.`
     byId('misses').replaceChildren(...cafe.recentMisses.map((m) => el('li', `Not found: "${m.words}" (${m.who}, ${m.clock})`)))
     byId('finds').replaceChildren(...cafe.recentFinds.map((f) => el('li', `Read: "${f.words}" → ${f.title} (${f.who}, ${f.clock})`)))
+    showBoards(state)
     showGallery(state)
     byId('events').replaceChildren(...state.events.map((e) => {
       const item = el('li')
@@ -119,6 +120,67 @@ export function showState(state: StateView): void {
 
 const PICTURE_PX = 96
 let galleryKey = ''
+let boardsKey = ''
+
+function pictureCanvas(shapes: Shape[], label = ''): HTMLCanvasElement {
+  const canvas = el('canvas')
+  const ratio = window.devicePixelRatio || 1
+  canvas.width = PICTURE_PX * ratio
+  canvas.height = PICTURE_PX * ratio
+  canvas.style.width = canvas.style.height = `${PICTURE_PX}px`
+  if (label) { canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', label) }
+  const ctx = canvas.getContext('2d')
+  if (ctx) { ctx.scale(ratio, ratio); drawPicture(ctx, shapes, PICTURE_PX) }
+  return canvas
+}
+
+/** Opens the Town tab and brings the board to the reader, for a click on the map. */
+export function showBoard(id: string): void {
+  onPick(TOWN)
+  const section = document.getElementById(`board-${id}`)
+  if (!section) return
+  section.scrollIntoView({ block: 'start' })
+  section.focus({ preventScroll: true })
+}
+
+/** The notice boards, redrawn only when what hangs on them changes. Hidden when the town has none. */
+function showBoards(state: StateView): void {
+  byId('boards-block').hidden = state.boards.length === 0
+  const key = state.boards.map((b) => `${b.id}|${b.name}|${b.notices.map((n) => `${n.id}+${n.answers.map((a) => a.id).join('+')}`).join(',')}`).join(';')
+  if (key === boardsKey) return
+  boardsKey = key
+  byId('boards').replaceChildren(...state.boards.map((board) => {
+    const section = el('section', '', 'board')
+    section.id = `board-${board.id}`
+    section.tabIndex = -1
+    section.setAttribute('aria-labelledby', `board-name-${board.id}`)
+    const heading = el('h3', `${board.name} · ${board.notices.length} up`)
+    heading.id = `board-name-${board.id}`
+    const list = el('ul', '', 'notices')
+    if (board.notices.length === 0) list.append(el('li', 'Nothing is up.', 'quiet'))
+    for (const n of board.notices) {
+      const item = el('li')
+      if (n.kind === 'poster') item.append(pictureCanvas(n.shapes, `Poster: ${n.heading}`))
+      const words = el('div')
+      words.append(el('strong', n.heading), el('span', `${n.byName}${n.mood ? `, ${n.mood}` : ''}`, 'quiet'))
+      if (n.text) words.append(el('span', n.text))
+      words.append(el('time', n.clock))
+      if (n.answers.length > 0) {
+        const answers = el('ul', '', 'answers')
+        for (const a of n.answers) {
+          const row = el('li')
+          row.append(el('span', `${a.byName}: ${a.text}`), el('time', a.clock))
+          answers.append(row)
+        }
+        words.append(answers)
+      }
+      item.append(words)
+      list.append(item)
+    }
+    section.append(heading, list)
+    return section
+  }))
+}
 
 /** Pictures in the gallery, redrawn only when the set of pictures changes. */
 function showGallery(state: StateView): void {
@@ -131,13 +193,7 @@ function showGallery(state: StateView): void {
   }
   byId('gallery').replaceChildren(...state.gallery.map((p) => {
     const item = el('li')
-    const canvas = el('canvas')
-    const ratio = window.devicePixelRatio || 1
-    canvas.width = PICTURE_PX * ratio
-    canvas.height = PICTURE_PX * ratio
-    canvas.style.width = canvas.style.height = `${PICTURE_PX}px`
-    const ctx = canvas.getContext('2d')
-    if (ctx) { ctx.scale(ratio, ratio); drawPicture(ctx, p.shapes, PICTURE_PX) }
+    const canvas = pictureCanvas(p.shapes)
     const words = el('div')
     words.append(el('strong', p.title), el('span', `${p.byName}, ${p.mood}`, 'quiet'))
     if (p.description) words.append(el('span', p.description))
