@@ -367,3 +367,27 @@ test('the time a failed call took, and a diary took, counts too', async () => {
   await s2.step(45_000)
   expect(e.world.minutes - before).toBeCloseTo(worldMinutesFor(45_000, 4))
 })
+test('the memory of sleeping out is renewed, not repeated', async () => {
+  const d = deps([]); const [mo] = withInhabitants(d, 1); mo.asleep = true; mo.body.tiredness = 0.9
+  const pip = character(d.world, PIP_ID); pip.asleep = true; pip.body.tiredness = 0.9
+  const s = createScheduler(d)
+  d.world.wokeOut.push({ characterId: mo.id, nights: 1, wet: false, storm: false })
+  await s.step(5000)
+  expect(d.store.memories(mo.id).map((m) => [m.text, m.kind, m.key])).toEqual([['I slept in the open.', 'moment', 'slept-out']])
+  d.world.wokeOut.push({ characterId: mo.id, nights: 2, wet: true, storm: true })
+  await s.step(5000)
+  expect(d.store.memories(mo.id).map((m) => m.text)).toEqual(['I have slept in the open two nights now, the last in a storm.'])
+  expect(d.world.wokeOut).toEqual([]); expect(s.trouble()).toBe('')
+})
+test('a memory of sleeping out that could not be written is written once the database is back', async () => {
+  const d = deps([]); const [mo] = withInhabitants(d, 1); mo.asleep = true; mo.body.tiredness = 0.9
+  const pip = character(d.world, PIP_ID); pip.asleep = true; pip.body.tiredness = 0.9
+  let broken = true
+  const store = { ...d.store, renewMemory: (...args: Parameters<typeof d.store.renewMemory>) => { if (broken) throw new Error('disk full'); d.store.renewMemory(...args) } }
+  const s = createScheduler({ ...d, store })
+  d.world.wokeOut.push({ characterId: mo.id, nights: 1, wet: true, storm: false })
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  await s.step(5000); expect(s.trouble()).toBe('disk full'); error.mockRestore()
+  broken = false; await s.step(5000)
+  expect(d.store.memories(mo.id).map((m) => m.text)).toEqual(['I slept in the open, in hard rain.']); expect(d.world.wokeOut).toEqual([])
+})

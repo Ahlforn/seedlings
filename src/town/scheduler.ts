@@ -8,7 +8,8 @@ import { MINDS } from '../mind/tiers.ts'
 import { shouldReflect } from '../mind/reflect.ts'
 import { ModelError, REQUEST_TIMEOUT_MS } from '../model/client.ts'
 import type { Character } from '../shared/types.ts'
-import { START_MINUTES, clockOf, worldMinutesFor } from '../world/clock.ts'
+import { START_MINUTES, clockOf, inWorldDay, worldMinutesFor } from '../world/clock.ts'
+import { sleptOutText } from '../world/beds.ts'
 import { PIP_ID, advance } from '../world/world.ts'
 import { performQueued, runReflection, runTurn, turnsSinceReflection } from './turn.ts'
 import type { TownDeps, TurnOutcome } from './turn.ts'
@@ -36,8 +37,6 @@ const HURRY_GAP_MS = 60_000
  */
 const AHEAD_OF_PACE = 0.1
 const DAY_MS = 86_400_000
-/** An in-world day runs from 06:00 to 06:00, so sleeping after midnight still ends the day before. */
-const DAY_STARTS_AT = 360
 const EVENING_HOUR = 18
 
 // Pip keeps the flag name it had before there were inhabitants, so a restart keeps its pace.
@@ -147,7 +146,7 @@ export function createScheduler(deps: TownDeps): Scheduler {
     if (outcome.finishedBuilding) mind.finishedSinceDiary = true
 
     const clock = clockOf(world.minutes)
-    const day = String(clockOf(Math.max(0, world.minutes - DAY_STARTS_AT)).day)
+    const day = String(inWorldDay(world.minutes))
     const evening = clock.night || clock.hour >= EVENING_HOUR
     // Only the first sleep of the evening ends the day; naps and going back to sleep do not.
     if (outcome.wentToSleep && evening && store.getFlag(dayEndedFlag(c.id)) !== day) mind.owedDay = day
@@ -217,6 +216,13 @@ export function createScheduler(deps: TownDeps): Scheduler {
       const elapsed = Math.min(realElapsedMs, 2 * config.tickMs + calledMs)
       calledMs = 0
       advance(world, worldMinutesFor(elapsed, config.daysPerRealDay))
+
+      // Each is let go only once it is written, so a night is not lost when the database cannot be.
+      while (world.wokeOut.length > 0) {
+        const { characterId, nights, wet, storm } = world.wokeOut[0]
+        store.renewMemory(characterId, 'slept-out', sleptOutText(nights, wet, storm), 'moment', world.minutes)
+        world.wokeOut.shift()
+      }
 
       // Moves left over from an earlier decision need no model call.
       for (const c of [...world.characters]) {

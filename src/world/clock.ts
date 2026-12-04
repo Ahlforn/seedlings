@@ -37,6 +37,10 @@ export function clockOf(worldMinutes: number): Clock {
   }
 }
 
+/** A day of the town runs from 06:00 to 06:00, so sleeping after midnight still belongs to the day before. */
+const DAY_STARTS_AT = 360
+export const inWorldDay = (minutes: number) => clockOf(Math.max(0, minutes - DAY_STARTS_AT)).day
+
 export function worldMinutesFor(realMs: number, daysPerRealDay: number): number {
   return (realMs * daysPerRealDay) / 60_000
 }

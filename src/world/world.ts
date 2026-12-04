@@ -1,7 +1,8 @@
 /** The world itself: the plot, bodies, weather and the passing of time. Plain data, mutated in place. */
 
 import type { Character, Tile, Urgency, World } from '../shared/types.ts'
-import { START_MINUTES } from './clock.ts'
+import { inBed } from './beds.ts'
+import { START_MINUTES, clockOf } from './clock.ts'
 
 export const PIP_ID = 'pip'
 
@@ -12,10 +13,16 @@ const TREES = 6
 const HUNGER_AWAKE = 0.06
 const HUNGER_ASLEEP = 0.02
 const TIRED_AWAKE = 0.05
-const REST_ASLEEP = 0.12
+const REST_IN_BED = 0.12
+const REST_OPEN = 0.08
+const REST_OPEN_WET = 0.06
 const MOOD_KEEP = 0.9
 const WAKE_AT = 0.05
 const WAKE_MOOD = 0.1
+const WAKE_OUT_MOOD = -0.05
+const WAKE_OUT_WET_MOOD = -0.15
+const HARD_RAIN = 2
+const STORM = 3
 const RAIN_CHANGE = 0.25
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -72,6 +79,7 @@ export function createWorld(seed: number): World {
     weatherHeldUntil: 0,
     pictures: [],
     uses: {},
+    wokeOut: [],
     nextId: 4,
   }
   const start: Tile = { x: 12, y: 12 }
@@ -100,6 +108,12 @@ export function createWorld(seed: number): World {
     look: null,
     sheet: null,
     talk: [],
+    sleepsAt: null,
+    wetSleep: false,
+    stormSleep: false,
+    nightsOut: 0,
+    outDay: -1,
+    mindedDay: -1,
   })
   return world
 }
@@ -111,6 +125,7 @@ export function migrateWorld(world: World): World {
   world.weatherHeldUntil ??= 0
   world.pictures ??= []
   world.uses ??= {}
+  world.wokeOut ??= []
   for (const b of world.buildings) {
     b.facility ??= null
     b.builtBy ??= 'origin'
@@ -121,6 +136,12 @@ export function migrateWorld(world: World): World {
     c.homeId ??= null
     c.look ??= null
     c.sheet ??= null
+    c.sleepsAt ??= null
+    c.wetSleep ??= false
+    c.stormSleep ??= false
+    c.nightsOut ??= 0
+    c.outDay ??= -1
+    c.mindedDay ??= -1
     // What a stage 3 character had heard is shown once more, as new.
     const old = c as Character & { heard?: { from: string; text: string; minute: number; toYou: boolean }[] }
     // Restamped to now so that a thread older than two hours is still seen once.
@@ -130,11 +151,45 @@ export function migrateWorld(world: World): World {
   return world
 }
 
+/** How much rest an hour of sleep brings, where they sleep and in the weather as it is. */
+function restPerHour(world: World, c: Character): number {
+  if (inBed(world, c)) return REST_IN_BED
+  return world.rain >= HARD_RAIN ? REST_OPEN_WET : REST_OPEN
+}
+
+/** Ends a sleep. A bed lifts and ends a run of nights out; the open weighs, and a night out is counted once a day. */
+function wake(world: World, c: Character): void {
+  const out = !inBed(world, c)
+  const change = !out ? WAKE_MOOD : c.wetSleep ? WAKE_OUT_WET_MOOD : WAKE_OUT_MOOD
+  c.body.mood = clamp(c.body.mood + change, -1, 1)
+  if (!out) {
+    c.nightsOut = 0
+    c.outDay = -1
+  } else {
+    // The calendar's day, not the town's: most wake near 06:00, where two mornings could fall in one town day.
+    const day = clockOf(world.minutes).day
+    if (c.outDay !== day) {
+      c.nightsOut += 1
+      c.outDay = day
+      world.wokeOut.push({ characterId: c.id, nights: c.nightsOut, wet: c.wetSleep, storm: c.stormSleep })
+    }
+  }
+  c.asleep = false
+  c.sleepsAt = null
+  c.wetSleep = false
+  c.stormSleep = false
+  c.doing = 'idle'
+  c.busyUntil = world.minutes
+  addEvent(world, `${c.name} woke up`, false, c.id)
+}
+
 function drift(world: World, c: Character, hours: number): void {
   const body = c.body
   if (c.asleep) {
     body.hunger = clamp(body.hunger + HUNGER_ASLEEP * hours, 0, 1)
-    body.tiredness = clamp(body.tiredness - REST_ASLEEP * hours, 0, 1)
+    body.tiredness = clamp(body.tiredness - restPerHour(world, c) * hours, 0, 1)
+    if (world.rain >= HARD_RAIN) c.wetSleep = true
+    if (world.rain >= STORM) c.stormSleep = true
   } else {
     body.hunger = clamp(body.hunger + HUNGER_AWAKE * hours, 0, 1)
     body.tiredness = clamp(body.tiredness + TIRED_AWAKE * hours, 0, 1)
@@ -142,11 +197,7 @@ function drift(world: World, c: Character, hours: number): void {
   body.mood = clamp(body.mood * MOOD_KEEP ** hours, -1, 1)
 
   if (c.asleep && body.tiredness <= WAKE_AT) {
-    c.asleep = false
-    c.doing = 'idle'
-    c.busyUntil = world.minutes
-    body.mood = clamp(body.mood + WAKE_MOOD, -1, 1)
-    addEvent(world, `${c.name} woke up`, false, c.id)
+    wake(world, c)
   } else if (!c.asleep && c.doing !== 'idle' && world.minutes >= c.busyUntil) {
     c.doing = 'idle'
   }

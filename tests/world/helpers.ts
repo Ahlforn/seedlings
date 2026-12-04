@@ -6,6 +6,7 @@ export function addInhabitant(w: World, name: string, at: Tile): Character {
     id: `c${w.nextId++}`, name, tier: 'inhabitant', at: { x: at.x, y: at.y },
     body: { hunger: 0.2, tiredness: 0.1, mood: 0 }, asleep: false, busyUntil: 0, doing: 'idle',
     said: '', saidAt: 0, queue: [], queueTurn: 0, homeId: null, look: null, sheet: null, talk: [],
+    sleepsAt: null, wetSleep: false, stormSleep: false, nightsOut: 0, outDay: -1, mindedDay: -1,
   }
   w.characters.push(c)
   return c

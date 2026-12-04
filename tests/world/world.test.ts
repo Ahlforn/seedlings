@@ -44,6 +44,11 @@ test('only the newest 50 events are kept', () => {
 // ---- Stage 2 ----
 import { migrateWorld } from '../../src/world/world.ts'
 import { observe } from '../../src/world/seam.ts'
+test('nobody in a new world has slept anywhere yet', () => {
+  const w = createWorld(1)
+  expect(w.wokeOut).toEqual([])
+  expect(character(w, PIP_ID)).toMatchObject({ sleepsAt: null, wetSleep: false, stormSleep: false, nightsOut: 0, outDay: -1, mindedDay: -1 })
+})
 test('a new world starts with no notes and room for nobody', () => {
   const w = createWorld(1)
   expect(w.notes).toEqual([]); expect(w.populationLimit).toBe(0)

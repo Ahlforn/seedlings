@@ -78,6 +78,18 @@ export type Character = {
   at: Tile
   body: Body
   asleep: boolean
+  /** while asleep: the id of the home or hollow tree whose bed they took, or 'open'; null while awake, and for a sleeper from stage 3 */
+  sleepsAt: string | null
+  /** it has rained hard or stormed at some time in this sleep */
+  wetSleep: boolean
+  /** it has stormed at some time in this sleep */
+  stormSleep: boolean
+  /** nights in a row slept in the open */
+  nightsOut: number
+  /** the calendar day on which a night out was last counted, by waking; -1 when there is no run */
+  outDay: number
+  /** the in-world day a morning was last minded; -1 at first */
+  mindedDay: number
   /** world minutes until which the character is occupied */
   busyUntil: number
   doing: string
@@ -113,6 +125,8 @@ export type World = {
   pictures: Picture[]
   /** daily use counters for facility limits, keyed e.g. 'cafe' or 'art:<character id>' */
   uses: Record<string, { day: number; count: number }>
+  /** nights out just ended, waiting for the scheduler to make memories of them */
+  wokeOut: { characterId: string; nights: number; wet: boolean; storm: boolean }[]
   nextId: number
 }
 

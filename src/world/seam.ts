@@ -10,6 +10,7 @@ import { clockOf } from './clock.ts'
 import { FACILITIES, facilityOf } from '../facilities/index.ts'
 import type { Facility, FacilityMove, FacilityServices } from '../facilities/contract.ts'
 import { resolveName, same } from '../shared/names.ts'
+import { OPEN, OPEN_GROUND, bedAt, bedsFor } from './beds.ts'
 import { NOTES_MAX, RESERVED_NAMES, distance, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
 import { candidateSites } from './sites.ts'
 import { addTalk, talkWords, thread } from './talk.ts'
@@ -177,7 +178,7 @@ function walk(c: Character, to: Tile): number {
 
 /** Where a character is: the thing within a tile of them, or the open ground. */
 export function placeOf(world: World, c: Character): string {
-  return things(world, c).find((t) => distance(t.at, c.at) <= 1)?.name ?? 'the open ground'
+  return things(world, c).find((t) => distance(t.at, c.at) <= 1)?.name ?? OPEN_GROUND
 }
 
 function find<T extends { name: string }>(list: T[], name: string | undefined): T | undefined {
@@ -217,6 +218,7 @@ export function bringToLife(
       values: listOf(sheet.cares_about, MAX_OTHERS), fears: listOf(sheet.fears, MAX_OTHERS),
     },
     talk: [],
+    sleepsAt: null, wetSleep: false, stormSleep: false, nightsOut: 0, outDay: -1, mindedDay: -1,
   }
   world.characters.push(character)
   return { ok: true, character }
@@ -241,11 +243,21 @@ const foodSpots = (world: World, c: Character) =>
     (t) => world.features.some((f) => f.kind === 'berry_bush' && f.name === t.name) ||
       world.buildings.some((b) => b.name === t.name && inUse(b) && b.purpose === 'food'),
   )
-const sleepSpots = (world: World, c: Character) =>
-  things(world, c).filter(
-    (t) => world.features.some((f) => f.kind === 'hollow_tree' && f.name === t.name) ||
-      world.buildings.some((b) => b.name === t.name && inUse(b) && b.purpose === 'home'),
-  )
+/** Everywhere that has beds, whether or not one is free, open and sound or not. */
+const sleepPlaces = (world: World): { name: string; at: Tile; id: string }[] => [
+  ...world.features.filter((f) => f.kind === 'hollow_tree'),
+  ...world.buildings.filter((b) => b.purpose === 'home' && finished(b)),
+]
+const shutWords = (b: Building) => `${b.name} is ${b.closed ? 'closed' : 'broken'}.`
+/** What is said of a choice that names nothing on offer, or more than one thing. */
+function misnamed(world: World, key: string, given: string | undefined, choices: string[], matches: string[] = []): string {
+  if (given !== undefined && matches.length > 1) return `"${cleanText(given, 40)}" could be ${matches.join(' or ')}. Say which.`
+  // Naming a building that is shut or broken gets told so, rather than a list it is missing from.
+  const shut = given === undefined ? undefined : world.buildings.find((b) => finished(b) && !inUse(b) && same(b.name, given))
+  if (shut) return shutWords(shut)
+  const shown = given === undefined ? 'nothing' : `"${cleanText(given, 40)}"`
+  return `For ${key} you gave ${shown}. Choose one of: ${choices.join(', ') || 'nothing is available'}.`
+}
 
 /** Places, things and other characters a character can walk to. */
 const destinations = (world: World, c: Character): { name: string; at: Tile }[] => [
@@ -296,18 +308,35 @@ const MOVES: MoveDef[] = [
   {
     spec: {
       name: 'sleep', label: 'sleeping', tier: 'inhabitant',
-      description: 'Go to sleep somewhere sheltered. You wake when you are rested.',
-      params: { target: { hint: 'a place to sleep from the list' } },
+      description: 'Go to sleep in a bed or on the open ground. You wake when you are rested.',
+      params: { target: { hint: 'a place to sleep from the list', open: true } },
     },
     offer(world, c) {
       const sleepy = c.body.tiredness >= 0.3 || (clockOf(world.minutes).night && c.body.tiredness >= 0.15)
       if (!sleepy) return { ok: false, reason: 'you are not tired enough to sleep' }
-      return { ok: true, params: { target: sleepSpots(world, c).map((t) => t.name) } }
+      return { ok: true, params: { target: [...bedsFor(world, c).map((b) => b.name), OPEN_GROUND] } }
     },
     perform(world, c, params) {
-      const spot = find(sleepSpots(world, c), params.target)!
+      // Read over every place to sleep, so that one whose bed has gone is still known by name.
+      const places = sleepPlaces(world)
+      const given = params.target === undefined ? undefined : String(params.target)
+      const found = given === undefined ? null : resolveName(given, [...places.map((p) => p.name), OPEN_GROUND])
+      if (!found?.ok) return { ok: false, reason: misnamed(world, 'target', given, [...bedsFor(world, c).map((b) => b.name), OPEN_GROUND], found?.matches) }
+      const spot = find(places, found.name)
+      if (!spot) {
+        c.asleep = true
+        c.sleepsAt = OPEN
+        return { ok: true, done: { message: `You lie down on ${OPEN_GROUND} and fall asleep.`, moodDelta: 0, minutes: 0, label: `sleeping on ${OPEN_GROUND}`, event: `${c.name} went to sleep on ${OPEN_GROUND}` } }
+      }
+      const shut = world.buildings.find((b) => b.id === spot.id && !inUse(b))
+      if (shut) return { ok: false, reason: shutWords(shut) }
       const minutes = walk(c, spot.at)
+      const bed = bedAt(world, c, spot.id)
       c.asleep = true
+      c.sleepsAt = bed ? spot.id : OPEN
+      if (!bed) {
+        return { ok: true, done: { message: `There is no bed left at ${spot.name}. You lie down in the open beside it and fall asleep.`, moodDelta: 0, minutes, label: `sleeping in the open beside ${spot.name}`, event: `${c.name} went to sleep in the open beside ${spot.name}` } }
+      }
       return { ok: true, done: { message: `You settle down at ${spot.name} and fall asleep.`, moodDelta: 0, minutes, label: `sleeping at ${spot.name}`, event: `${c.name} went to sleep at ${spot.name}` } }
     },
   },
@@ -755,12 +784,7 @@ function check(world: World, c: Character, spec: MoveSpec | undefined, offer: Of
       resolved[key] = found.name
       continue
     }
-    if (found && found.matches.length > 1) return refuse(`"${cleanText(String(given), 40)}" could be ${found.matches.join(' or ')}. Say which.`, label)
-    const shown = given === undefined ? 'nothing' : `"${cleanText(String(given), 40)}"`
-    // Naming a building that is shut or broken gets told so, rather than a list it is missing from.
-    const shut = given === undefined ? undefined : world.buildings.find((b) => finished(b) && !inUse(b) && same(b.name, String(given)))
-    if (shut) return refuse(`${shut.name} is ${shut.closed ? 'closed' : 'broken'}.`, label)
-    return refuse(`For ${key} you gave ${shown}. Choose one of: ${choices.join(', ') || 'nothing is available'}.`, label)
+    return refuse(misnamed(world, key, given === undefined ? undefined : String(given), choices, found?.matches), label)
   }
   return { params: resolved }
 }

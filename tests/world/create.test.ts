@@ -67,7 +67,7 @@ test('pulling down a lived-in home leaves its inhabitants homeless but alive', (
   expect(w.events.map((e) => e.text)).toContain('Mo no longer has a home')
   expect(observe(w, mo.id).home).toBe('You have no home.')
   mo.body.tiredness = 0.8
-  expect(observe(w, mo.id).available.find((m) => m.name === 'sleep')!.params.target).toEqual(['the hollow tree'])
+  expect(observe(w, mo.id).available.find((m) => m.name === 'sleep')!.params.target).toEqual(['the hollow tree', 'the open ground'])
   expect(observe(w, PIP_ID).cannot).toContain('create_inhabitant: there is no finished home with room for someone new')
 })
 test('inhabitants cannot create inhabitants', () => {

@@ -5,7 +5,7 @@
 
 import type { Building, Character, Recipe, World } from '../shared/types.ts'
 import type { Store } from '../store/store.ts'
-import { clockOf } from '../world/clock.ts'
+import { inWorldDay } from '../world/clock.ts'
 import type { Left, MoveSpec } from '../world/seam.ts'
 
 /** What the town lends a facility. It never gets the model. */
@@ -47,15 +47,11 @@ export type Facility = {
   observe?(world: World, building: Building): string[]
 }
 
-/** Days for daily limits run from 06:00, as diaries do. */
-const DAY_STARTS_AT = 360
-const dayOf = (world: World) => clockOf(Math.max(0, world.minutes - DAY_STARTS_AT)).day
-
 export function usesToday(world: World, key: string): number {
   const use = world.uses[key]
-  return use && use.day === dayOf(world) ? use.count : 0
+  return use && use.day === inWorldDay(world.minutes) ? use.count : 0
 }
 
 export function countUse(world: World, key: string): void {
-  world.uses[key] = { day: dayOf(world), count: usesToday(world, key) + 1 }
+  world.uses[key] = { day: inWorldDay(world.minutes), count: usesToday(world, key) + 1 }
 }

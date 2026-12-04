@@ -88,6 +88,8 @@ export type Store = {
   /** 0 when there is none */
   lastTurnId(characterId: string): number
   addMemory(m: { characterId: string; text: string; kind: MemoryKind; sinceMinutes: number }): number
+  /** writes the one memory a character has under this key, in place of the last; it then counts as begun now */
+  renewMemory(characterId: string, key: string, text: string, kind: MemoryKind, minutes: number): void
   memories(characterId: string): Memory[]
   touchMemories(ids: number[], minutes: number): void
   /** a true match was found; recorded when the memory was last matched */
@@ -238,6 +240,8 @@ export function openStore(path: string): Store {
   const lastTurnId = db.prepare("select coalesce(max(id), 0) as id from turns where characterId = ? and kind = 'turn'")
   const addMemory = db.prepare('insert into memories (characterId, text, kind, sinceMinutes) values (@characterId, @text, @kind, @sinceMinutes)')
   const memories = db.prepare('select * from memories where characterId = ? order by id')
+  const renewMemory = db.prepare('update memories set text = ?, kind = ?, sinceMinutes = ? where characterId = ? and key = ?')
+  const addKeyedMemory = db.prepare('insert into memories (characterId, text, kind, sinceMinutes, key) values (?, ?, ?, ?, ?)')
   const bumpBelief = db.prepare(
     'insert into beliefs (characterId, key, text, evidence, touchedMinutes) values (?, ?, ?, 1, ?) on conflict (characterId, key) do update set evidence = min(20, evidence + 1), text = excluded.text, touchedMinutes = excluded.touchedMinutes',
   )
@@ -289,6 +293,9 @@ export function openStore(path: string): Store {
     recentTurns: (characterId, limit) => recentTurns.all(characterId, limit) as TurnRow[],
     lastTurnId: (characterId) => (lastTurnId.get(characterId) as { id: number }).id,
     addMemory: (m) => Number(addMemory.run(m).lastInsertRowid),
+    renewMemory: (characterId, key, text, kind, minutes) => {
+      if (renewMemory.run(text, kind, minutes, characterId, key).changes === 0) addKeyedMemory.run(characterId, text, kind, minutes, key)
+    },
     memories: (characterId) => memories.all(characterId) as Memory[],
     touchMemories: (ids, minutes) => each(ids, 'update memories set recalled = recalled + 1, lastRecalledMinutes = ? where id = ?', minutes),
     matchMemories: (ids, minutes) => each(ids, 'update memories set lastMatchedMinutes = ? where id = ?', minutes),
