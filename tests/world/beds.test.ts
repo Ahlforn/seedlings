@@ -83,6 +83,17 @@ test('sleep with no target or an unknown one is refused with the choices', () =>
   expect(act(w, mo.id, { action: 'sleep', params: { target: 'old' } }).message).toBe('"old" could be Old Snug or Old Nook. Say which.')
   expect(mo.asleep).toBe(false)
 })
+test('a home saved under the name of the open ground does not take its place', () => {
+  for (const name of ['The Open Ground', 'Open Ground', 'the open ground']) for (const closed of [false, true]) {
+    const w = createWorld(1); const named = home(w, name, { closed }); const mo = addInhabitant(w, 'Mo', { x: 3, y: 2 }); mo.body.tiredness = 0.6
+    expect(sleepChoices(w, mo)).toEqual(['the hollow tree', 'the open ground'])
+    for (const given of ['the open ground', name, `${name}.`, 'open']) {
+      Object.assign(mo, { asleep: false, busyUntil: 0, at: { x: 3, y: 2 } })
+      expect(act(w, mo.id, { action: 'sleep', params: { target: given } }).message).toBe('You lie down on the open ground and fall asleep.')
+      expect(mo).toMatchObject({ sleepsAt: OPEN, at: { x: 3, y: 2 } }); expect(named.name).toBe(name)
+    }
+  }
+})
 test('a home given to a resident while a guest sleeps in it keeps the guest until waking, and takes the resident in', () => {
   const w = createWorld(1); const snug = home(w, 'Snug'); const mo = addInhabitant(w, 'Mo', snug.at); mo.body.tiredness = 0.6
   act(w, mo.id, { action: 'sleep', params: { target: 'Snug' } })
@@ -103,7 +114,7 @@ test('a thin rain is no worse than dry', () => {
   const w = createWorld(1); const mo = addInhabitant(w, 'Mo', { x: 2, y: 2 }); mo.body.tiredness = 0.6; w.rain = 1; w.weatherHeldUntil = 9999
   act(w, mo.id, { action: 'sleep', params: { target: 'the open ground' } }); advance(w, 300)
   expect(mo.wetSleep).toBe(false); expect(mo.stormSleep).toBe(false)
-  mo.body.mood = 0; advance(w, 120); expect(mo.asleep).toBe(false)
+  advance(w, 120); expect(mo.asleep).toBe(false)
   expect(w.wokeOut).toEqual([{ characterId: mo.id, nights: 1, wet: false, storm: false }])
   const e = createWorld(1); expect(sleepThrough(e, addInhabitant(e, 'Mo', { x: 2, y: 2 }), 'the open ground', 1)).toBeCloseTo(413, -1)
 })
@@ -117,7 +128,7 @@ test('rain at any time in the sleep counts, and the next sleep starts clean', ()
   const w = createWorld(1); const mo = addInhabitant(w, 'Mo', { x: 2, y: 2 }); mo.body.tiredness = 0.6; w.weatherHeldUntil = 99999
   act(w, mo.id, { action: 'sleep', params: { target: 'the open ground' } })
   advance(w, 60); expect(mo).toMatchObject({ wetSleep: false, stormSleep: false })
-  w.rain = 3; advance(w, 5); w.rain = 0; mo.body.mood = 0
+  w.rain = 3; advance(w, 5); w.rain = 0
   expect(mo).toMatchObject({ wetSleep: true, stormSleep: true })
   advance(w, 600); expect(mo.asleep).toBe(false); expect(w.wokeOut).toEqual([{ characterId: mo.id, nights: 1, wet: true, storm: true }])
   expect(mo).toMatchObject({ wetSleep: false, stormSleep: false, sleepsAt: null })
@@ -155,8 +166,9 @@ test('a sleeper whose home goes in the night sleeps on as in the open', () => {
   const pullDown = (w: World) => { act(w, PIP_ID, { action: 'pull_down', params: { target: 'Snug' } }) }
   const close = (w: World) => { setClosed(w, 'Snug', true) }
   const breakIt = (w: World) => { breakBuilding(w, 'Snug') }
-  for (const change of [pullDown, close, breakIt]) {
-    const w = createWorld(1); const snug = home(w, 'Snug'); const mo = addInhabitant(w, 'Mo', snug.at); mo.homeId = snug.id; mo.body.tiredness = 0.8
+  for (const change of [pullDown, close, breakIt]) for (const guest of [false, true]) {
+    const w = createWorld(1); const snug = home(w, 'Snug'); const mo = addInhabitant(w, 'Mo', snug.at); mo.body.tiredness = 0.8
+    if (!guest) mo.homeId = snug.id
     w.weatherHeldUntil = 9999
     act(w, mo.id, { action: 'sleep', params: { target: 'Snug' } }); advance(w, 60)
     const before = mo.body.tiredness; change(w); mo.body.mood = 0

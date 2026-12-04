@@ -232,7 +232,7 @@ function listOf(text: string | undefined, max: number): string[] {
 export function uniqueBuildingName(world: World, wanted: string, purpose: Purpose): string {
   const base = wanted || { home: 'the new home', food: 'the new food place', other: 'the new building' }[purpose]
   let name = base
-  for (let n = 2; world.buildings.some((b) => same(b.name, name)) || world.features.some((f) => same(f.name, name)); n++) {
+  for (let n = 2; same(name, OPEN_GROUND) || world.buildings.some((b) => same(b.name, name)) || world.features.some((f) => same(f.name, name)); n++) {
     name = `${base} ${n}`
   }
   return name
@@ -243,11 +243,14 @@ const foodSpots = (world: World, c: Character) =>
     (t) => world.features.some((f) => f.kind === 'berry_bush' && f.name === t.name) ||
       world.buildings.some((b) => b.name === t.name && inUse(b) && b.purpose === 'food'),
   )
+/** A home in a saved town may bear the open ground's name. The phrase always means the open, so that nobody is left without it. */
+const toldApart = (place: { name: string }) => !same(place.name, OPEN_GROUND)
 /** Everywhere that has beds, whether or not one is free, open and sound or not. */
 const sleepPlaces = (world: World): { name: string; at: Tile; id: string }[] => [
   ...world.features.filter((f) => f.kind === 'hollow_tree'),
   ...world.buildings.filter((b) => b.purpose === 'home' && finished(b)),
-]
+].filter(toldApart)
+const sleepChoices = (world: World, c: Character) => [...bedsFor(world, c).filter(toldApart).map((b) => b.name), OPEN_GROUND]
 const shutWords = (b: Building) => `${b.name} is ${b.closed ? 'closed' : 'broken'}.`
 /** What is said of a choice that names nothing on offer, or more than one thing. */
 function misnamed(world: World, key: string, given: string | undefined, choices: string[], matches: string[] = []): string {
@@ -314,14 +317,14 @@ const MOVES: MoveDef[] = [
     offer(world, c) {
       const sleepy = c.body.tiredness >= 0.3 || (clockOf(world.minutes).night && c.body.tiredness >= 0.15)
       if (!sleepy) return { ok: false, reason: 'you are not tired enough to sleep' }
-      return { ok: true, params: { target: [...bedsFor(world, c).map((b) => b.name), OPEN_GROUND] } }
+      return { ok: true, params: { target: sleepChoices(world, c) } }
     },
     perform(world, c, params) {
       // Read over every place to sleep, so that one whose bed has gone is still known by name.
       const places = sleepPlaces(world)
       const given = params.target === undefined ? undefined : String(params.target)
       const found = given === undefined ? null : resolveName(given, [...places.map((p) => p.name), OPEN_GROUND])
-      if (!found?.ok) return { ok: false, reason: misnamed(world, 'target', given, [...bedsFor(world, c).map((b) => b.name), OPEN_GROUND], found?.matches) }
+      if (!found?.ok) return { ok: false, reason: misnamed(world, 'target', given, sleepChoices(world, c), found?.matches) }
       const spot = find(places, found.name)
       if (!spot) {
         c.asleep = true

@@ -295,6 +295,14 @@ test('a refused move costs no mood, is no event, and says what would work', () =
   expect(character(w, PIP_ID).body.mood).toBe(before.mood); expect(w.events).toHaveLength(before.events)
   expect(act(w, PIP_ID, { action: 'look_at', params: { target: 'the moon' } }).message).toContain('the pond')
 })
+test('a new building cannot take the name of the open ground', () => {
+  const w = createWorld(1)
+  for (const name of ['The Open Ground', 'open ground']) {
+    expect(act(w, PIP_ID, { action: 'start_building', params: { site: firstSite(w), purpose: 'home', name } }).success).toBe(true)
+    character(w, PIP_ID).busyUntil = 0
+  }
+  expect(w.buildings.map((b) => b.name)).toEqual(['The Open Ground 2', 'open ground 3'])
+})
 test('a closed building says so, privately', () => {
   const w = createWorld(1); home(w, 'Snug', { closed: true }); character(w, PIP_ID).body.tiredness = 0.9
   const events = w.events.length

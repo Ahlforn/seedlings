@@ -1,4 +1,5 @@
 import { createScheduler } from '../../src/town/scheduler.ts'
+import { act } from '../../src/world/seam.ts'
 import { character, PIP_ID } from '../../src/world/world.ts'
 import { scriptedClient } from '../../src/model/scripted.ts'
 import { ModelError } from '../../src/model/client.ts'
@@ -378,6 +379,17 @@ test('the memory of sleeping out is renewed, not repeated', async () => {
   await s.step(5000)
   expect(d.store.memories(mo.id).map((m) => m.text)).toEqual(['I have slept in the open two nights now, the last in a storm.'])
   expect(d.world.wokeOut).toEqual([]); expect(s.trouble()).toBe('')
+})
+test('a night out becomes a memory once they wake', async () => {
+  const d = deps([]); const [mo] = withInhabitants(d, 1); d.store.setFlag('halt', 'charged_to_balance')
+  const s = createScheduler({ ...d, config: { ...d.config, daysPerRealDay: 480 } })
+  d.world.minutes = 22 * 60; d.world.rain = 3; d.world.weatherHeldUntil = 99999; mo.body.tiredness = 0.6
+  expect(act(d.world, mo.id, { action: 'sleep', params: { target: 'the open ground' } }).success).toBe(true)
+  await s.step(5000); expect(d.store.memories(mo.id)).toEqual([])
+  for (let i = 0; i < 50 && mo.asleep; i++) await s.step(5000)
+  expect(mo.asleep).toBe(false)
+  expect(d.store.memories(mo.id).map((m) => [m.text, m.kind, m.key])).toEqual([['I slept in the open, in a storm.', 'moment', 'slept-out']])
+  expect(d.store.loadWorld()!.wokeOut).toEqual([])
 })
 test('a memory of sleeping out that could not be written is written once the database is back', async () => {
   const d = deps([]); const [mo] = withInhabitants(d, 1); mo.asleep = true; mo.body.tiredness = 0.9
