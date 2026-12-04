@@ -94,7 +94,7 @@ test('one may take down what is one\'s own, Pip anything, and answers go along',
   expect(observe(w, fen.id).cannot).toContain('take_down: there is nothing of yours on the board')
   const refused = await move(mo, 'take_down', { notice: 'Supper' })
   expect(refused).toMatchObject({ success: false, moodDelta: 0 }); expect(w.notices).toHaveLength(3)
-  expect(offered(w, pip, 'take_down', 'notice')).toEqual(['Supper', 'Bread', 'Moths'])           // Pip is
+  expect(offered(w, pip, 'take_down', 'notice')).toEqual(['Supper', 'Moths'])                    // Pip is offered notices, not Mo's answer
   const r = await move(pip, 'take_down', { notice: 'supper' })
   expect(r).toMatchObject({ success: true, minutes: 5, message: 'You take down "Supper". Its answers come down with it.' })
   expect(w.events.at(-1)!.text).toBe("Pip took down Erin's note: Supper")
@@ -128,8 +128,8 @@ test('after five days a notice comes down with its answers', async () => {
   expect(store.noticeHistory().map((n) => n.downWhy)).toEqual(['its time was up', 'its time was up'])
 })
 test('a board pulled down takes everything with it', async () => {
-  const { w, store, services, erin, mo, note } = setup(); noticedBy(w, mo)
-  await note(erin, 'Supper'); await note(erin, 'Moths')
+  const { w, store, services, erin, mo, note } = setup()
+  await note(erin, 'Supper'); await note(erin, 'Moths'); noticedBy(w, mo)
   expect(Object.keys(w.noticesSeen)).toHaveLength(1)
   expect(act(w, PIP_ID, { action: 'pull_down', params: { target: 'Board' } }).success).toBe(true)
   expect(observe(w, mo.id).here).toEqual([])
@@ -192,7 +192,7 @@ test('a stage 3 world has no notices and takes them', async () => {
   expect(w.notices).toEqual([]); expect(w.noticesSeen).toEqual({})
   const { erin, mo, note } = setup(w)
   expect((await note(erin, 'Supper')).success).toBe(true)
-  noticedBy(w, mo); expect(w.noticesSeen).toEqual({ [`${w.notices[0].boardId}:${mo.id}`]: w.minutes })
+  noticedBy(w, mo); expect(w.noticesSeen).toEqual({ [`${w.notices[0].boardId}:${mo.id}`]: Number(w.notices[0].id.slice(2)) })
 })
 test('a turn near a board sees what is new there, and then it is not new', async () => {
   const wait = '{"consider":"hm","do":[{"action":"wait","params":{}}],"because":"."}'
@@ -209,4 +209,42 @@ test('the town tidies its facilities every step', async () => {
   d.world.buildings = d.world.buildings.filter((b) => b.facility !== 'board')
   await createScheduler(d).step(5000)
   expect(d.world.notices).toEqual([]); expect(d.store.noticeHistory()[0].downWhy).toBe('the board is gone')
+})
+
+test('take_down offers Pip notices only and its own answers, and others their own notices and answers', async () => {
+  const { w, board, erin, fen, move, note } = setup(); const pip = character(w, PIP_ID); pip.at = { ...board.at }
+  await note(erin, 'Supper'); await note(fen, 'Bread', 'Yes.', { answering: 'Supper' })
+  expect(offered(w, pip, 'take_down', 'notice')).toEqual(['Supper'])
+  expect(offered(w, erin, 'take_down', 'notice')).toEqual(['Supper'])
+  expect(offered(w, fen, 'take_down', 'notice')).toEqual(['Bread'])
+  // Pip is not offered someone else's answer, and naming it is a private refusal.
+  const events = w.events.length
+  const refused = await move(pip, 'take_down', { notice: 'Bread' })
+  expect(refused).toMatchObject({ success: false, moodDelta: 0 }); expect(w.events).toHaveLength(events); expect(w.notices).toHaveLength(2)
+  // A writer can take down their own answer.
+  expect((await move(fen, 'take_down', { notice: 'Bread' })).success).toBe(true)
+  expect(w.notices.map((n) => n.heading)).toEqual(['Supper'])
+  // Pip's own answer is offered to Pip.
+  await note(pip, '', 'Hm.', { answering: 'Supper' })
+  expect(offered(w, pip, 'take_down', 'notice')).toEqual(['Supper', 'Re: Supper'])
+})
+test('a notice taken down takes its answers with it', async () => {
+  const { w, erin, fen, move, note } = setup()
+  await note(erin, 'Supper'); await note(fen, '', 'Yes.', { answering: 'Supper' })
+  const r = await move(erin, 'take_down', { notice: 'Supper' })
+  expect(r.success).toBe(true); expect(r.message).toContain('Its answers come down with it'); expect(w.notices).toEqual([])
+})
+test('a notice pinned in the same world minute as a turn of Pips is still new afterwards', async () => {
+  const wait = '{"consider":"hm","do":[{"action":"wait","params":{}}],"because":"."}'
+  const d = deps([wait, wait]); const { board, erin, note } = setup(d.world, d.services)
+  const pip = character(d.world, PIP_ID); pip.at = { ...board.at }
+  await note(erin, 'Supper')
+  await runTurn(d, PIP_ID)
+  await note(erin, 'Moths')
+  const here = observe(d.world, PIP_ID).here
+  expect(here).toContain('On Board: "Moths", a note by Erin (new)'); expect(here).toContain('On Board: "Supper", a note by Erin')
+})
+test('a stored world minute from a dev run does not crash the board', () => {
+  const { w, erin, note, board } = setup(); w.noticesSeen[`${board.id}:${erin.id}`] = 'oops' as unknown as number
+  expect(() => observe(w, erin.id)).not.toThrow()
 })

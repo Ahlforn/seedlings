@@ -26,7 +26,10 @@ const onBoard = (world: World, boardId: string) => world.notices.filter((n) => n
 /** What hangs on a board in its own right, oldest first; answers hang under these. */
 const tops = (world: World, boardId: string) => onBoard(world, boardId).filter((n) => n.answering === null)
 const answersTo = (world: World, notice: Notice) => world.notices.filter((n) => n.answering === notice.id)
-const mayTakeDown = (c: Character, n: Notice) => c.tier === 'origin' || n.by === c.id
+/** Pip may take down any notice but not someone else's answer; anyone else only what they pinned themselves. */
+const mayTakeDown = (c: Character, n: Notice) => n.by === c.id || (c.tier === 'origin' && n.answering === null)
+/** The number in a notice id, which only ever rises: "pn12" is 12. */
+const numberOf = (n: Notice) => Number(n.id.slice(2))
 const seenKey = (boardId: string, characterId: string) => `${boardId}:${characterId}`
 const posterKey = (characterId: string) => `poster:${characterId}`
 const nameOf = (n: Notice, c: Character) => (n.by === c.id ? 'you' : n.byName)
@@ -50,9 +53,10 @@ const withAnswers = (world: World, n: Notice) => [n, ...answersTo(world, n)]
 function pin(world: World, store: Store, c: Character, building: Building, notice: Omit<Notice, 'id' | 'boardId' | 'by' | 'byName' | 'minute'>): Notice | null {
   const up = tops(world, building.id)
   const oldest = notice.answering === null && up.length >= NOTICES_MAX ? up[0] : null
-  if (oldest) bringDown(world, store, withAnswers(world, oldest), 'no room')
   const pinned: Notice = { id: `pn${world.nextId++}`, boardId: building.id, by: c.id, byName: c.name, minute: world.minutes, ...notice }
   store.addNotice(pinned)
+  // The oldest comes down only once the new one is safely recorded.
+  if (oldest) bringDown(world, store, withAnswers(world, oldest), 'no room')
   world.notices.push(pinned)
   return oldest
 }
@@ -186,16 +190,20 @@ export const BOARD: Facility = {
     },
   ],
   near(world, building, c) {
-    const seen = world.noticesSeen[seenKey(building.id, c.id)] ?? -1
+    // A stored value that is not a number (an old dev run kept minutes here) counts as nothing seen.
+    const stored = world.noticesSeen[seenKey(building.id, c.id)]
+    const seen = typeof stored === 'number' && Number.isFinite(stored) ? stored : -1
     return tops(world, building.id).reverse().map((n) => {
       const answers = answersTo(world, n)
-      const fresh = [n, ...answers].some((x) => x.by !== c.id && x.minute > seen)
+      const fresh = [n, ...answers].some((x) => x.by !== c.id && numberOf(x) > seen)
       const answered = answers.length ? `, answered by ${andList([...new Set(answers.map((a) => nameOf(a, c)))])}` : ''
       return `On ${building.name}: "${n.heading}", a ${n.kind} by ${nameOf(n, c)}${answered}${fresh ? ' (new)' : ''}`
     })
   },
   noticed(world, building, c) {
-    world.noticesSeen[seenKey(building.id, c.id)] = world.minutes
+    // The highest notice number seen, not the minute: two things pinned in one minute are told apart by their numbers.
+    const highest = Math.max(-1, ...onBoard(world, building.id).map(numberOf))
+    if (highest >= 0) world.noticesSeen[seenKey(building.id, c.id)] = highest
   },
   tidy(world, { store }) {
     const boards = new Set(world.buildings.filter((b) => b.facility === 'board').map((b) => b.id))
