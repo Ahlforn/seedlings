@@ -69,7 +69,7 @@ async function stranger(deps: TownDeps, input: Record<string, unknown>): Promise
     if (attempt > 0 && !budget.status('town').canThink) break
     const reply = await model.complete({
       model: config.inhabitantModel, system: prompt.system, user: prompt.user, sessionId: STRANGER,
-      maxTokens: config.maxTokens, reasoningEffort: config.reasoningEffort,
+      maxTokens: config.maxTokens, reasoningEffort: config.inhabitantEffort,
     })
     budget.record(STRANGER, reply.usage)
     if (reply.finishReason === 'length') {

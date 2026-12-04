@@ -2,7 +2,7 @@ import { loadConfig } from '../src/config.ts'
 
 test('defaults', () => {
   const c = loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_API_KEY: 'k' })
-  expect(c).toMatchObject({ port: 8787, pipModel: 'glm-5.2', daysPerRealDay: 4, monthlyAllowance: 60,
+  expect(c).toMatchObject({ port: 8787, pipModel: 'glm-5.3', daysPerRealDay: 4, monthlyAllowance: 60,
     baseUrl: 'https://opencode.ai/inference/go/openai/v1', userAgent: 'seedlings-town/0.1', jsonMode: true })
 })
 test('names the missing variable', () => {
@@ -27,21 +27,24 @@ test('a fake town keeps its own database unless told otherwise', () => {
 })
 
 test('room for the model to think and answer', () => {
-  expect(loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_API_KEY: 'k' }).maxTokens).toBe(8000)
+  expect(loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_API_KEY: 'k' }).maxTokens).toBe(16000)
   expect(loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_API_KEY: 'k', SEEDLINGS_MAX_TOKENS: '800' }).maxTokens).toBe(800)
   expect(() => loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_API_KEY: 'k', SEEDLINGS_MAX_TOKENS: '0' })).toThrow('SEEDLINGS_MAX_TOKENS')
 })
 
-test('reasoning effort: low by default, may be turned up or left to the provider', () => {
+test('effort by tier; the old setting speaks for inhabitants only', () => {
   const base = { SEEDLINGS_PASSWORD: 'p', SEEDLINGS_API_KEY: 'k' }
-  expect(loadConfig(base).reasoningEffort).toBe('low')
-  expect(loadConfig({ ...base, SEEDLINGS_REASONING_EFFORT: 'high' }).reasoningEffort).toBe('high')
-  expect(loadConfig({ ...base, SEEDLINGS_REASONING_EFFORT: '' }).reasoningEffort).toBe('')
+  expect(loadConfig(base)).toMatchObject({ pipModel: 'glm-5.3', inhabitantModel: 'glm-5.3', pipEffort: 'high', inhabitantEffort: 'low', inhabitantShare: 0.75, maxTokens: 16000 })
+  expect(loadConfig({ ...base, SEEDLINGS_REASONING_EFFORT: 'medium' })).toMatchObject({ pipEffort: 'high', inhabitantEffort: 'medium' })
+  expect(loadConfig({ ...base, SEEDLINGS_REASONING_EFFORT: 'low', SEEDLINGS_INHABITANT_EFFORT: '', SEEDLINGS_PIP_EFFORT: 'max' })).toMatchObject({ pipEffort: 'max', inhabitantEffort: '' })
+  expect(loadConfig({ ...base, SEEDLINGS_PIP_EFFORT: '' })).toMatchObject({ pipEffort: '' })
+  expect(() => loadConfig({ ...base, SEEDLINGS_PIP_EFFORT: 'huge' })).toThrow('SEEDLINGS_PIP_EFFORT')
   expect(() => loadConfig({ ...base, SEEDLINGS_REASONING_EFFORT: 'lots' })).toThrow('SEEDLINGS_REASONING_EFFORT')
+  for (const bad of ['0', '1', '-1', 'x']) expect(() => loadConfig({ ...base, SEEDLINGS_INHABITANT_SHARE: bad })).toThrow('SEEDLINGS_INHABITANT_SHARE')
 })
 
 test('the inhabitant model is a setting', () => {
-  expect(loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_FAKE_MODEL: '1' }).inhabitantModel).toBe('glm-5.3-flash')
+  expect(loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_FAKE_MODEL: '1' }).inhabitantModel).toBe('glm-5.3')
   expect(loadConfig({ SEEDLINGS_PASSWORD: 'p', SEEDLINGS_FAKE_MODEL: '1', SEEDLINGS_INHABITANT_MODEL: 'tiny' }).inhabitantModel).toBe('tiny')
 })
 

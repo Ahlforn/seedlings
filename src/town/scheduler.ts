@@ -81,6 +81,10 @@ export function createScheduler(deps: TownDeps): Scheduler {
   let saveTrouble = ''
   let timer: ReturnType<typeof setTimeout> | null = null
   let running = false
+  /** set by stop(): a step already under way makes no further model call */
+  let stopping = false
+  /** how long the previous step spent waiting on the model, by the town's own clock */
+  let calledMs = 0
   let inFlight: Promise<void> = Promise.resolve()
 
   function mindOf(id: string): Mind {
@@ -145,16 +149,19 @@ export function createScheduler(deps: TownDeps): Scheduler {
       goingToSleep: endOfDay,
       everyFewHours: MINDS[c.tier].diaryEveryFewHours,
     })
-    if (!due || !budget.status(MINDS[c.tier].pool).canThink) return
+    if (!due || stopping || !budget.status(MINDS[c.tier].pool).canThink) return
 
+    const asked = deps.now()
     try {
       await runReflection(deps, c.id, endOfDay)
+      calledMs += deps.now() - asked
       mind.finishedSinceDiary = false
       if (mind.owedDay !== null) store.setFlag(dayEndedFlag(c.id), mind.owedDay)
       mind.owedDay = null
       mind.reflectFailures = 0
       mind.reflectTrouble = ''
     } catch (error) {
+      calledMs += deps.now() - asked
       mind.reflectFailures += 1
       mind.nextReflectAt = deps.now() + backoff(error, mind.reflectFailures)
       mind.reflectTrouble = message(error)
@@ -170,9 +177,13 @@ export function createScheduler(deps: TownDeps): Scheduler {
   async function think(c: Character): Promise<void> {
     const line = lines[c.tier]
     let outcome: TurnOutcome
+    if (stopping) return
+    const asked = deps.now()
     try {
       outcome = await runTurn(deps, c.id)
+      calledMs += deps.now() - asked
     } catch (error) {
+      calledMs += deps.now() - asked
       line.failures += 1
       const wait = backoff(error, line.failures)
       line.waitUntil = deps.now() + wait
@@ -195,7 +206,9 @@ export function createScheduler(deps: TownDeps): Scheduler {
     try {
       world.populationLimit = budget.supportable()
       // A long gap means the process was stopped or suspended; the town does not live through it.
-      const elapsed = Math.min(realElapsedMs, 2 * config.tickMs)
+      // The time a call took is no such gap, so the cap makes room for it.
+      const elapsed = Math.min(realElapsedMs, 2 * config.tickMs + calledMs)
+      calledMs = 0
       advance(world, worldMinutesFor(elapsed, config.daysPerRealDay))
 
       // Moves left over from an earlier decision need no model call.
@@ -230,6 +243,7 @@ export function createScheduler(deps: TownDeps): Scheduler {
     start() {
       if (running) return
       running = true
+      stopping = false
       let last = Date.now()
       const tick = async () => {
         const now = Date.now()
@@ -242,6 +256,7 @@ export function createScheduler(deps: TownDeps): Scheduler {
     },
     stop() {
       running = false
+      stopping = true
       if (timer) clearTimeout(timer)
       timer = null
       return inFlight

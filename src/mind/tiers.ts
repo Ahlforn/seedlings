@@ -31,3 +31,8 @@ export function sheetFor(c: Character): Sheet {
 export function modelFor(c: Character, config: Config): string {
   return c.tier === 'origin' ? config.pipModel : config.inhabitantModel
 }
+
+/** The reasoning effort this character's calls ask for. */
+export function effortFor(c: Character, config: Config): string {
+  return c.tier === 'origin' ? config.pipEffort : config.inhabitantEffort
+}

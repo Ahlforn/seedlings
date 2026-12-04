@@ -33,8 +33,8 @@ export const DEFAULT_PACING = {
   fallbackInputPerM: 1.4,
   fallbackOutputPerM: 4.4,
   seedCost: 0.02,
-  inhabitantShare: 0.5,
-  turnsPerInhabitantDay: 200,
+  inhabitantShare: 0.75,
+  turnsPerInhabitantDay: 75,
   maxPopulation: 12,
   probeCalls: 10,
 }

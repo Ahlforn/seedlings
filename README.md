@@ -36,7 +36,11 @@ SEEDLINGS_PASSWORD=secret SEEDLINGS_FAKE_MODEL=1 SEEDLINGS_DAYS_PER_REAL_DAY=480
 npm run smoke
 ```
 
-This makes one real request and prints what it cost. `billingSource` should be `go`. If it says
+This makes one real request and prints what it cost. When there is a town on disk, it then replays the
+newest recorded turn of Pip and of the inhabitants five times each (reading the database, writing
+nothing, and recording nothing in the ledger), and prints for each the mean allowance and output, and how
+many calls a day the allowance lets that tier make. If Pip comes out under 120 it suggests
+`SEEDLINGS_PIP_EFFORT=low`. These are real requests and count against your plan. `billingSource` should be `go`. If it says
 `balance`, turn **Extra Usage** off on the OpenCode Go page before running the town: with it on, the
 town could be charged beyond your plan. If the town ever sees a reply charged to your balance it
 stops thinking and says so on the page.
@@ -52,12 +56,15 @@ All settings are environment variables, read from `.env` when present.
 | `PORT` | `8787` | Port the page is served on |
 | `SEEDLINGS_DB` | `./data/seedlings.db` | Where the town is stored |
 | `SEEDLINGS_BASE_URL` | OpenCode Go | Any OpenAI-shaped chat endpoint |
-| `SEEDLINGS_PIP_MODEL` | `glm-5.2` | The model that drives Pip |
-| `SEEDLINGS_INHABITANT_MODEL` | `glm-5.3-flash` | The small model that drives the inhabitants |
+| `SEEDLINGS_PIP_MODEL` | `glm-5.3` | The model that drives Pip |
+| `SEEDLINGS_INHABITANT_MODEL` | `glm-5.3` | The model that drives the inhabitants |
 | `SEEDLINGS_WIKI_CONTACT` | (empty) | An email or URL sent to Wikipedia with the café's requests, as Wikimedia asks of automated clients |
 | `SEEDLINGS_JSON_MODE` | `1` | Set to `0` if the provider rejects JSON mode |
-| `SEEDLINGS_MAX_TOKENS` | `8000` | Room for one reply. A model that reasons first uses this for its reasoning too |
-| `SEEDLINGS_REASONING_EFFORT` | `low` | How long a reasoning model thinks before answering: `low`, `medium`, `high`, or empty to leave it to the provider |
+| `SEEDLINGS_MAX_TOKENS` | `16000` | Room for one reply. A model that reasons first uses this for its reasoning too |
+| `SEEDLINGS_PIP_EFFORT` | `high` | How long Pip's model thinks before answering: `low`, `medium`, `high`, `max`, or empty to send none and leave it to the provider |
+| `SEEDLINGS_INHABITANT_EFFORT` | `low` | The same for the inhabitants. Falls back to `SEEDLINGS_REASONING_EFFORT` when not set |
+| `SEEDLINGS_REASONING_EFFORT` | (unset) | The older setting, for inhabitants only; `SEEDLINGS_INHABITANT_EFFORT` wins when both are set |
+| `SEEDLINGS_INHABITANT_SHARE` | `0.75` | The inhabitants' part of each day's share once there are any, above 0 and below 1; Pip has the rest |
 | `SEEDLINGS_DAYS_PER_REAL_DAY` | `4` | In-world days per real day |
 | `SEEDLINGS_TICK_MS` | `5000` | How often the town advances |
 | `SEEDLINGS_SEED` | `1` | Seed for the plot and the weather |
@@ -68,6 +75,7 @@ All settings are environment variables, read from `.env` when present.
 ## The budget
 
 Each day gets an even share of what is left of the month, and that share sets how often Pip thinks.
+A reply is given three minutes to arrive.
 When the share runs out the town rests until the next day (UTC). At most half the monthly allowance
 is used in any seven days and a fifth in any five hours.
 
@@ -87,13 +95,14 @@ Once Pip has finished a home, it may bring someone to life to live there: Pip wr
 picks their colour and one mark, and chooses their home. A home holds as many inhabitants as it has
 floors. Pip cannot take anyone back.
 
-Inhabitants run on the smaller model in `SEEDLINGS_INHABITANT_MODEL`, with fewer moves than Pip: they
+Inhabitants run on the model in `SEEDLINGS_INHABITANT_MODEL` (the same one as Pip by default, at a lower effort), with fewer moves than Pip: they
 walk, eat, sleep, look, talk and leave notes. Whoever is within a few steps hears what is said and
 remembers it, and someone spoken to answers sooner. Each writes one diary entry a day, at bedtime.
 
-Once there are inhabitants, each day's share is split in half between Pip and them. The town supports
-one inhabitant until it has seen what their turns cost; after that, as many as their half can pay for,
-up to twelve. Click anyone on the town, or use the tabs, to follow them and read their diary. The Town
+Once there are inhabitants, each day's share is split between them and Pip: three quarters to the
+inhabitants, a quarter to Pip (`SEEDLINGS_INHABITANT_SHARE`). The town supports one inhabitant until it
+has seen what their turns cost; after that, as many as their part can pay for at seventy-five thoughts
+each a day, up to twelve. Click anyone on the town, or use the tabs, to follow them and read their diary. The Town
 tab shows what has been happening.
 
 If you would rather use `deepseek-v4.1-flash`, note that OpenCode serves it from outside Europe and the
@@ -145,7 +154,7 @@ docker compose logs -f
   needs to belong to you.
 - **Another port on the host:** add `SEEDLINGS_HOST_PORT=` to `.env`. Inside the container the port and
   the database path are fixed, so `PORT` and `SEEDLINGS_DB` in `.env` are ignored there.
-- **Updating:** `git pull && docker compose up -d --build`. Stopping waits up to 75 seconds for a model
+- **Updating:** `git pull && docker compose up -d --build`. Stopping waits up to 200 seconds for a model
   call in flight, so the world is saved before the container exits.
 - **Checking your key:** `docker compose run --rm seedlings node scripts/smoke.ts`.
 - **Backups:** copy `./data` while the container is stopped, or use `sqlite3 data/seedlings.db ".backup backup.db"`

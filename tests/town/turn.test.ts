@@ -3,6 +3,7 @@ import { advance, character, PIP_ID } from '../../src/world/world.ts'
 import { runTurn, runReflection, performQueued } from '../../src/town/turn.ts'
 import { ModelError } from '../../src/model/client.ts'
 import { deps } from './helpers.ts'
+import { applyEvent } from '../../src/town/events.ts'
 import { scriptedClient } from '../../src/model/scripted.ts'
 
 const eat = '{"consider":"peckish","do":[{"action":"eat","params":{"target":"the berry bush"}}],"because":"food","remember":{"text":"the berries are sour","kind":"fact"}}'
@@ -89,6 +90,7 @@ test('a reflection writes a diary entry that points at its turns', async () => {
 // ---- Final review fixes ----
 const charged = (text: string) => ({ requests: 0, async complete() { this.requests++
   return { text, usage: { allowance: 0.01, inputTokens: 1, outputTokens: 1, billingSource: 'balance' } } } })
+const strangerSheet = JSON.stringify({ name: 'Bram', kind: 'a tired traveller', who: 'Bram used to bake bread.', traits: 'quiet, patient', cares_about: 'warm bread', fears: 'being turned away', colour: 'brown', mark: 'scarf' })
 const waitReply = '{"consider":"hm","do":[{"action":"wait","params":{}}],"because":"."}'
 
 test('I1: a reply charged to balance is not followed by a second ask', async () => {
@@ -158,11 +160,15 @@ test('the model is given the configured room to think and answer', async () => {
   expect(d.model.requests[0].maxTokens).toBe(1234)
 })
 
-test('turns and the diary ask for the configured reasoning effort', async () => {
-  const d = deps([eat, '{"diary":"x","memories":[],"mind":[],"done":[]}'])
-  const withEffort = { ...d, config: { ...d.config, reasoningEffort: 'medium' } }
+test('Pip, inhabitants and a stranger sheet each ask for their own effort', async () => {
+  const d = deps([eat, '{"diary":"x","memories":[],"mind":[],"done":[]}', waitReply, strangerSheet])
+  const withEffort = { ...d, config: { ...d.config, pipEffort: 'high', inhabitantEffort: 'low' } }
+  const mo = addInhabitant(d.world, 'Mo', character(d.world, PIP_ID).at); mo.sheet = { name: 'Mo', you: 'a moth', core: 'Shy.', traits: ['shy'], values: ['quiet'], fears: ['noise'] }
   await runTurn(withEffort, PIP_ID); await runReflection(withEffort, PIP_ID, false)
-  expect(d.model.requests.map(r => r.reasoningEffort)).toEqual(['medium', 'medium'])
+  await runTurn(withEffort, mo.id)
+  d.world.populationLimit = 5
+  await applyEvent(withEffort, { kind: 'stranger', premise: 'someone' })
+  expect(d.model.requests.map(r => r.reasoningEffort)).toEqual(['high', 'high', 'low', 'low'])
 })
 
 // ---- Stage 2: any character ----

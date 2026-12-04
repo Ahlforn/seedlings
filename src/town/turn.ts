@@ -8,7 +8,7 @@ import type { Decision } from '../mind/decision.ts'
 import { beliefFor, chooseLines, nearSame, recall, tidyMemories, touching } from '../mind/memory.ts'
 import { systemPrompt, whatISee } from '../mind/prompt.ts'
 import { readReflection, reflectionPrompt, resultsOf } from '../mind/reflect.ts'
-import { MINDS, modelFor, sheetFor } from '../mind/tiers.ts'
+import { MINDS, effortFor, modelFor, sheetFor } from '../mind/tiers.ts'
 import { ModelError } from '../model/client.ts'
 import type { ModelClient, ModelReply } from '../model/client.ts'
 import type { Act, World } from '../shared/types.ts'
@@ -130,7 +130,7 @@ export async function runTurn(deps: TownDeps, characterId: string): Promise<Turn
   for (let attempt = 0; attempt < 2 && !decision; attempt++) {
     // The first reply may have used up the budget, or been charged to balance: then there is no second ask.
     if (attempt > 0 && !budget.status(mind.pool).canThink) break
-    const reply = await model.complete({ model: modelName, system, user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: config.reasoningEffort })
+    const reply = await model.complete({ model: modelName, system, user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: effortFor(c, config) })
     budget.record(characterId, reply.usage)
     refuseIfCutOff(reply)
     replies.push(reply)
@@ -251,7 +251,7 @@ export async function runReflection(deps: TownDeps, characterId: string, endOfDa
   const known = endOfDay ? touching(store.memories(characterId), dayOf(store, characterId, allLines, names, dayFrom), KNOWN_SHOWN) : []
   store.setFlag(CALL_FLAG, String(deps.now()))
   const prompt = reflectionPrompt({ sheet: sheetFor(c), clock: clockOf(world.minutes).label, turns, earlier, open, lines, known, characterId, names, endOfDay })
-  const reply = await model.complete({ model: modelName, system: prompt.system, user: prompt.user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: config.reasoningEffort })
+  const reply = await model.complete({ model: modelName, system: prompt.system, user: prompt.user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: effortFor(c, config) })
   budget.record(characterId, reply.usage)
   refuseIfCutOff(reply)
   const reflection = readReflection(reply.text, endOfDay)

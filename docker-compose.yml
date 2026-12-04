@@ -34,8 +34,8 @@ services:
     user: "${SEEDLINGS_UID:-1000}:${SEEDLINGS_GID:-1000}"
     # A small init forwards the stop signal, so the town saves the world before it exits.
     init: true
-    # Stopping waits for any model call in flight, which can take up to a minute.
-    stop_grace_period: 75s
+    # Stopping waits for any model call in flight, which can take up to three minutes.
+    stop_grace_period: 200s
     read_only: true
     tmpfs:
       - /tmp

@@ -3,6 +3,7 @@ import { character, PIP_ID } from '../../src/world/world.ts'
 import { scriptedClient } from '../../src/model/scripted.ts'
 import { ModelError } from '../../src/model/client.ts'
 import { deps } from './helpers.ts'
+import { worldMinutesFor } from '../../src/world/clock.ts'
 
 const worldMinutesCap = (2 * 5000) * 4 / 60000
 const wait = '{"consider":"hm","do":[{"action":"wait","params":{}}],"because":"."}'
@@ -286,7 +287,7 @@ const bedtime = (d: ReturnType<typeof deps>) => {
 }
 test('a bedtime diary missed because the share was spent is written once the new day begins', async () => {
   const d = deps([]); const [mo] = withInhabitants(d, 1); bedtime(d); mo.body.tiredness = 0.8
-  for (let i = 0; i < 99; i++) d.store.addSpend(d.clock.t, mo.id, 0.01)   // room for exactly one more inhabitant call today
+  for (let i = 0; i < 149; i++) d.store.addSpend(d.clock.t, mo.id, 0.01)   // room for exactly one more inhabitant call today (a day's 2.00, three quarters theirs)
   const model = byWho({ [mo.id]: [sleepReply, diaryReply] }); const s = createScheduler({ ...d, model })
   await s.step(5000)
   expect(model.requests.filter(isDiary)).toHaveLength(0)
@@ -326,4 +327,22 @@ test('no diary is asked of a model the tier is backing off from', async () => {
   expect(model.requests.filter(isDiary)).toHaveLength(0)
   await tick(d, s, 30_000)                                              // past the minute's wait
   expect(model.requests.filter(isDiary)).toHaveLength(1); expect(d.store.diary(mo.id, 5)).toHaveLength(1)
+})
+
+test('the clock does not lose the time a call took, and still does not live through a suspension', async () => {
+  const d = deps([])
+  const slow = scriptedClient([() => { d.clock.t += 40_000; return wait }], true)
+  const s = createScheduler({ ...d, model: slow })
+  await s.step(5000); await s.step(45_000)
+  expect(d.world.minutes - 360).toBeCloseTo(worldMinutesFor(50_000, 4))
+  const before = d.world.minutes
+  await s.step(3_600_000)                                            // a suspension, with no call to account for
+  expect(d.world.minutes - before).toBeLessThanOrEqual(worldMinutesFor(2 * 5000, 4) + 1e-9)
+})
+test('a town asked to stop makes no further call in the step it is in', async () => {
+  const d = deps([]); withInhabitants(d, 1)
+  const model = scriptedClient([() => { void s.stop(); return wait }], true)
+  const s = createScheduler({ ...d, model })
+  await s.step(5000)
+  expect(model.requests).toHaveLength(1)
 })

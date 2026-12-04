@@ -38,7 +38,7 @@ export async function startTown(config: Config): Promise<{ port: number; stop():
   const pacing = config.fakeModel ? { ...DEFAULT_PACING, minIntervalMs: FAKE_INTERVAL_MS, maxIntervalMs: FAKE_INTERVAL_MS } : DEFAULT_PACING
   const budget = createBudgetKeeper(
     store,
-    { monthlyAllowance: config.monthlyAllowance, periodStartDay: config.periodStartDay, ...pacing },
+    { monthlyAllowance: config.monthlyAllowance, periodStartDay: config.periodStartDay, ...pacing, inhabitantShare: config.inhabitantShare },
     Date.now,
     () => world.characters.filter((c) => c.tier === 'inhabitant').length,
   )

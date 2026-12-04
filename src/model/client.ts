@@ -6,7 +6,7 @@ export type ModelRequest = {
   user: string
   sessionId: string
   maxTokens: number
-  /** low, medium or high for models that reason first. Left out of the request when empty or missing. */
+  /** low, medium, high or max for models that reason first. Left out of the request when empty or missing. */
   reasoningEffort?: string
 }
 export type ModelUsage = {
@@ -61,7 +61,7 @@ export function openAiClient(opts: {
   timeoutMs?: number
 }): ModelClient {
   const send = opts.fetch ?? fetch
-  const timeoutMs = opts.timeoutMs ?? 60_000
+  const timeoutMs = opts.timeoutMs ?? 180_000
 
   return {
     async complete(req) {

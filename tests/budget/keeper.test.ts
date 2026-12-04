@@ -83,12 +83,17 @@ test('alone, Pip has the whole share', () => {
   expect(k.status('origin')).toMatchObject({ canThink: true, leftTodayFraction: 1, intervalMs: DAY / 100 })
   expect(k.status('inhabitants')).toMatchObject({ canThink: false, reason: 'day_share_spent' })
 })
-test('with inhabitants, each pool has half and spends only its own', () => {
-  const now = { t: t0 + 1000 }; const { k } = town(now, { n: 2 })
-  k.record('pip', used(1.0))
+test('with inhabitants, Pip has a quarter', () => {
+  const now = { t: t0 + 1000 }; const { k } = town(now, { n: 2 })   // share 2.0 a day: Pip 0.5, inhabitants 1.5
+  k.record('pip', used(0.5))
   expect(k.status('origin')).toMatchObject({ canThink: false, reason: 'day_share_spent' })
   expect(k.status('inhabitants')).toMatchObject({ canThink: true, leftTodayFraction: 1 })
-  expect(k.status('town').leftTodayFraction).toBeCloseTo(0.5)
+  expect(k.status('town').leftTodayFraction).toBeCloseTo(0.75)
+  k.record('c4', used(1.5))
+  expect(k.status('inhabitants')).toMatchObject({ canThink: false, reason: 'day_share_spent' })
+  const alone = town({ t: t0 + 1000 }, { n: 0 }).k
+  alone.record('pip', used(1.0))
+  expect(alone.status('origin').canThink).toBe(true)                // alone, Pip has all of it
 })
 test('an inhabitant waits longer the more inhabitants there are', () => {
   const now = { t: t0 }; const population = { n: 2 }; const { k } = town(now, population)
@@ -109,12 +114,12 @@ test('the town supports one inhabitant until it knows what they cost', () => {
   for (let i = 0; i < 9; i++) k.record('c4', used(0.001))
   expect(k.supportable()).toBe(3)
 })
-test('after that, the number comes from what inhabitant calls cost', () => {
+test('the population counts on seventy-five thoughts each', () => {
   const { k } = town({ t: t0 }, { n: 1 })
-  for (let i = 0; i < 10; i++) k.record('c4', used(0.001))
-  expect(k.supportable()).toBe(5)                                // 60 Ã— 0.5 / 30 = 1.0 a day; 1.0 / (0.001 Ã— 200) = 5
-  for (let i = 0; i < 20; i++) k.record('c4', used(0.0001))
-  expect(k.supportable()).toBe(12)                               // fifty would fit; twelve is the most
+  for (let i = 0; i < 20; i++) k.record('c4', used(0.0016))
+  expect(k.supportable()).toBe(12)          // 60 × 0.75 / 30 = 1.5 a day; 1.5 / (0.0016 × 75) = 12.5
+  for (let i = 0; i < 20; i++) k.record('c4', used(0.002))
+  expect(k.supportable()).toBe(10)
 })
 test('Pip spending does not count as inhabitant history', () => {
   const { k } = town({ t: t0 }, { n: 0 })

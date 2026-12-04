@@ -83,3 +83,11 @@ test('a reasoning effort is sent when one is set, and left out when not', async 
   expect('reasoning_effort' in bodies[1]).toBe(false)
   expect('reasoning_effort' in bodies[2]).toBe(false)
 })
+
+test('a call is given three minutes unless told otherwise', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout')
+  try {
+    await openAiClient({ baseUrl: 'https://x/v1', apiKey: 'K', userAgent: 'u', jsonMode: true, fetch: ok({ choices: [{ message: { content: '{}' } }] }) }).complete(req)
+    expect(timeout).toHaveBeenCalledWith(180_000)
+  } finally { timeout.mockRestore() }
+})
