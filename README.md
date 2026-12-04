@@ -90,7 +90,7 @@ For you, watching:
   a café lookup that finds nothing. Beliefs that "something keeps going wrong" no longer exist.
 - **Beds and the open ground.** A finished, open home has one bed for each floor; a resident's bed is
   theirs. Anyone can always sleep on the open ground, but rest comes back at two thirds of the pace
-  (half in hard rain), and waking lowers the mood a little, more after a storm.
+  (half after hard rain or a storm), and waking lowers the mood a little, more after a storm.
 - **Drier weather.** Over time about six hours in ten are dry.
 - **Pip's town.** Pip now sees how the town stands (who has no home, which homes have room, who slept
   in the open, what is unfinished or broken, where there is room to build and how wide). It sits badly
@@ -119,9 +119,13 @@ Do these in order. The first two are before merging.
    replace `SEEDLINGS_REASONING_EFFORT` with `SEEDLINGS_PIP_EFFORT` and `SEEDLINGS_INHABITANT_EFFORT`;
    set `SEEDLINGS_MAX_TOKENS` to `16000`; add `SEEDLINGS_INHABITANT_SHARE` only if you want other than
    `0.75`.
-2. **Run `npm run smoke`** with the new settings (in Docker: `docker compose run --rm seedlings node
-   scripts/smoke.ts`). It makes real requests and prints what each tier's turn costs and how many
-   thoughts a day that allows. If Pip comes out under 120, set `SEEDLINGS_PIP_EFFORT=low`.
+2. **Run the smoke from the stage 4 code**, not from the deployed container and not from `main`: both
+   are stage 3 code, which reads the old `SEEDLINGS_REASONING_EFFORT`, makes one call and does no tier
+   replay. Either run `npm run smoke` on the dev machine from the stage 4 checkout, with the server's
+   settings and a copy of the server's database for the replay. Or build a separate image from a stage 4
+   checkout (`docker build -t seedlings:stage4 .`) and run that tag. Leave `seedlings:latest` and the
+   deployed checkout alone. The smoke makes real requests and prints what each tier's turn costs and how
+   many thoughts a day that allows. If Pip comes out under 120, set `SEEDLINGS_PIP_EFFORT=low`.
 3. **Merge to `main`.** (This deploys, if your server deploys from `main`.)
 4. **Stop the town.** Stopping waits up to 240 seconds for a model call in flight, so the world is saved
    first. The settle script refuses to run while the town is running.
@@ -133,7 +137,10 @@ Do these in order. The first two are before merging.
 6. **Apply it:** `docker compose run --rm seedlings node scripts/settle.ts --apply` (`npm run settle --
    --apply`). It copies the database beside itself first, removes what was listed, and condenses each
    character's raw speech with one real model call each, recorded in the ledger. If a character has
-   more than 150 raw lines it says how many remain: run `--apply` again until none do. If a character's
+   more than 150 raw lines it says how many remain: run again without `--apply` to read the list,
+   then run `--apply` again, giving the same `--keep` as before, until none remain. Each run lists the
+   voice talk afresh, so a line spared with `--keep` on one run is removed by a later `--apply` unless
+   `--keep` names it again. If a character's
    call fails, that character is left as it was and the script says so; run it again. If a call is
    charged to your balance it stops.
 7. **Start the town.**
@@ -166,8 +173,8 @@ picks their colour and one mark, and chooses their home. A home holds as many in
 floors. Pip cannot take anyone back.
 
 Inhabitants run on the model in `SEEDLINGS_INHABITANT_MODEL` (the same one as Pip by default, at a lower effort), with fewer moves than Pip: they
-walk, eat, sleep, look, talk and leave notes. Whoever is within a few steps hears what is said and
-remembers it, and someone spoken to answers sooner. Each writes one diary entry a day, at bedtime.
+walk, eat, sleep, look, talk and leave notes. Whoever is within a few steps hears what is said
+(it is not copied into their memories), and someone spoken to answers sooner. Each writes one diary entry a day, at bedtime.
 
 Once there are inhabitants, each day's share is split between them and Pip: three quarters to the
 inhabitants, a quarter to Pip (`SEEDLINGS_INHABITANT_SHARE`). The town supports one inhabitant until it

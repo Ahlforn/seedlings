@@ -114,7 +114,7 @@ export async function condense(deps: SettleDeps, characterId: string): Promise<{
   const raw = store.memories(characterId).filter((memory) => isRawSpeech(memory.text))
   if (raw.length === 0) return { raw: 0, kept: 0, left: 0 }
   if (budget.status().reason === 'charged_to_balance') {
-    return { failed: 'Not asked: a call was charged to your balance, so no more calls are made. Turn Extra Usage off on the Go page and clear the halt as the README says, then run --apply again.' }
+    return { failed: 'Not asked: a call was charged to your balance, so no more calls are made. Turn Extra Usage off on the Go page and clear the halt as the README says, then run again without --apply to read the list, and --apply again with the same --keep.' }
   }
 
   const shown = raw.slice(-RAW_SHOWN)

@@ -63,7 +63,7 @@ function told(result: Awaited<ReturnType<typeof condense>>): string {
   if ('failed' in result) return `not condensed, so its raw lines are as they were: ${result.failed}`
   if (result.raw === 0) return 'no raw lines'
   const done = `${plural(result.raw, 'raw line')} became ${plural(result.kept, 'memory', 'memories')}`
-  return result.left ? `${done}; ${plural(result.left, 'raw line')} remain: run --apply again to finish them` : done
+  return result.left ? `${done}; ${plural(result.left, 'raw line')} remain: run again without --apply to read the list, then run --apply again, giving the same --keep, to finish them` : done
 }
 
 /** The whole run. Returns the exit code. Tests call it with their own environment and output. */
@@ -125,7 +125,7 @@ export async function settle(args: string[], env: NodeJS.ProcessEnv, say: Say = 
     }
     const others = found.filter((f) => !world.characters.some((c) => c.id === f.characterId) && !keep.includes(f.id)).length
     if (others) say(`Removed ${plural(others, 'note')} by those no longer in town.`)
-    if (failed) say('\nRun it again with --apply to finish: what was removed stays removed, and only the raw lines left are condensed.')
+    if (failed) say('\nTo finish: run again without --apply to read the list, then run --apply again with the same --keep as before. What was removed stays removed, and only the raw lines left are condensed.')
     return failed ? 1 : 0
   } finally {
     store.close()

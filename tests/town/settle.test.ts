@@ -229,7 +229,7 @@ test('raw lines beyond the newest 150 are left for running --apply again', async
   const { dbPath, env } = savedTown()
   const { said, say } = listener()
   expect(await settle(['--apply'], env, say, say)).toBe(0)
-  expect(said.find((text) => text.startsWith('Pip:'))).toMatch(/150 raw lines became \d+ memor(y|ies); 10 raw lines remain: run --apply again to finish them/)
+  expect(said.find((text) => text.startsWith('Pip:'))).toMatch(/150 raw lines became \d+ memor(y|ies); 10 raw lines remain: run again without --apply to read the list, then run --apply again, giving the same --keep, to finish them/)
   said.length = 0
   expect(await settle(['--apply'], env, say, say)).toBe(0)
   expect(said.find((text) => text.startsWith('Pip:'))).toMatch(/10 raw lines became/)
