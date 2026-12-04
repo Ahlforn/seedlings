@@ -92,3 +92,10 @@ test('a stage 2 world gains the stage 3 fields', () => {
   expect(w).toMatchObject({ weatherHeldUntil: 0, pictures: [], uses: {} })
   expect(w.buildings[0]).toMatchObject({ facility: null, builtBy: 'origin', closed: false, repairLeft: 0 })
 })
+
+test('over time it is mostly dry, and the weather moves one step at a time', () => {
+  const w = createWorld(1); const hours = [0, 0, 0, 0]; let before = w.rain
+  for (let i = 0; i < 40_000; i++) { advance(w, 60); hours[w.rain]++; expect(Math.abs(w.rain - before)).toBeLessThanOrEqual(1); before = w.rain }
+  const part = hours.map((h) => h / 40_000)
+  ;[0.6, 0.25, 0.1, 0.05].forEach((want, i) => expect(Math.abs(part[i] - want)).toBeLessThan(0.04))
+}, 60_000)

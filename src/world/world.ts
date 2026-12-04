@@ -23,7 +23,9 @@ const WAKE_OUT_MOOD = -0.05
 const WAKE_OUT_WET_MOOD = -0.15
 const HARD_RAIN = 2
 const STORM = 3
-const RAIN_CHANGE = 0.25
+// Chance each hour that the weather worsens or clears, by current state. Left alone it settles to about 60% dry, 25% drizzle, 10% rain, 5% storm.
+const RAIN_WORSEN = [1 / 12, 0.08, 0.1, 0]
+const RAIN_CLEAR = [0, 0.2, 0.2, 0.2]
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -213,9 +215,11 @@ export function advance(world: World, minutes: number): void {
     left -= dt
     for (const c of world.characters) drift(world, c, dt / 60)
     // The owner's weather holds for a while before it drifts again.
-    if (Math.floor(world.minutes / 60) > hourBefore && world.minutes > world.weatherHeldUntil && random(world) < RAIN_CHANGE) {
-      const step = random(world) < 0.5 ? -1 : 1
-      world.rain = clamp(world.rain + step, 0, 3) as World['rain']
+    if (Math.floor(world.minutes / 60) > hourBefore && world.minutes > world.weatherHeldUntil) {
+      // One draw decides worse, better or the same, so the weather only ever moves one step.
+      const roll = random(world)
+      if (roll < RAIN_WORSEN[world.rain]) world.rain = (world.rain + 1) as World['rain']
+      else if (roll < RAIN_WORSEN[world.rain] + RAIN_CLEAR[world.rain]) world.rain = (world.rain - 1) as World['rain']
     }
   }
 }
