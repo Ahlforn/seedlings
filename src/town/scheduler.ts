@@ -94,11 +94,21 @@ export function createScheduler(deps: TownDeps): Scheduler {
    * must not count the whole suspension, so one call is counted at no more than twice its timeout.
    */
   async function timed<T>(call: () => Promise<T>): Promise<T> {
+    beat()
     const asked = deps.now()
     try {
       return await call()
     } finally {
       calledMs += Math.max(0, Math.min(deps.now() - asked, 2 * REQUEST_TIMEOUT_MS))
+    }
+  }
+
+  /** Says the town is running. Renewed before every call too, so that a step spent waiting on the model does not look stopped. */
+  function beat(): void {
+    try {
+      store.setFlag(HEARTBEAT_FLAG, String(deps.now()))
+    } catch (error) {
+      saveTrouble = message(error)
     }
   }
 
@@ -213,7 +223,7 @@ export function createScheduler(deps: TownDeps): Scheduler {
 
   async function step(realElapsedMs: number): Promise<void> {
     try {
-      store.setFlag(HEARTBEAT_FLAG, String(deps.now()))
+      beat()
       world.populationLimit = budget.supportable()
       // A long gap means the process was stopped or suspended; the town does not live through it.
       // The time a call took is no such gap, so the cap makes room for it.

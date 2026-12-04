@@ -8,7 +8,8 @@ import { loadConfig } from '../../src/config.ts'
 import { openStore } from '../../src/store/store.ts'
 import { ModelError } from '../../src/model/client.ts'
 import { scriptedClient, wanderingClient } from '../../src/model/scripted.ts'
-import { PIP_ID } from '../../src/world/world.ts'
+import { PIP_ID, addEvent } from '../../src/world/world.ts'
+import { settle } from '../../scripts/settle.ts'
 import { addInhabitant } from '../world/helpers.ts'
 import { deps } from './helpers.ts'
 
@@ -88,7 +89,7 @@ test('raw speech becomes at most ten lasting memories, and the rest are untouche
   t.store.addMemory({ characterId: PIP_ID, text: 'Erin cooks at dawn', kind: 'person', sinceMinutes: 400 })
   const own = t.store.memories(PIP_ID)
   rawLines(t, PIP_ID, 14)
-  expect(await condense(t, PIP_ID)).toEqual({ raw: 14, kept: 10 })
+  expect(await condense(t, PIP_ID)).toEqual({ raw: 14, kept: 10, left: 0 })
 
   const after = t.store.memories(PIP_ID)
   expect(after.filter((m) => isRawSpeech(m.text))).toEqual([])
@@ -106,10 +107,12 @@ test('raw speech becomes at most ten lasting memories, and the rest are untouche
   expect(prompt.reasoningEffort).toBe(t.config.pipEffort)
 })
 
-test('only the newest 150 raw lines are shown, on the tier\'s own model', async () => {
+test('only the newest 150 raw lines are shown and dropped, on the tier\'s own model', async () => {
   const t = plain([twelve])
   rawLines(t, t.pell.id, 160)
-  expect(await condense(t, t.pell.id)).toEqual({ raw: 160, kept: 10 })
+  expect(await condense(t, t.pell.id)).toEqual({ raw: 150, kept: 10, left: 10 })
+  const left = t.store.memories(t.pell.id).filter((m) => isRawSpeech(m.text)).map((m) => m.text)
+  expect(left).toEqual(Array.from({ length: 10 }, (_, i) => `Old Wren said: "Line ${i + 1} about the ridge."`))
   const prompt = t.model.requests[0]
   expect(prompt.user).toContain('Line 160 about')
   expect(prompt.user).toContain('Line 11 about')
@@ -121,7 +124,7 @@ test('only the newest 150 raw lines are shown, on the tier\'s own model', async 
 test('a character with no raw speech needs no call', async () => {
   const t = plain([twelve])
   t.store.addMemory({ characterId: t.pell.id, text: 'The pond is cold.', kind: 'fact', sinceMinutes: 400 })
-  expect(await condense(t, t.pell.id)).toEqual({ raw: 0, kept: 0 })
+  expect(await condense(t, t.pell.id)).toEqual({ raw: 0, kept: 0, left: 0 })
   expect(t.model.requests).toEqual([])
 })
 
@@ -136,8 +139,21 @@ test('a failed or unreadable call leaves the memories as they are, and running a
   // An answer that keeps nothing would lose every line, so it counts as a failure too.
   expect(await condense(t, PIP_ID)).toEqual({ failed: expect.any(String) })
   expect(t.store.memories(PIP_ID)).toEqual(before)
-  expect(await condense(t, PIP_ID)).toEqual({ raw: 3, kept: 10 })
+  expect(await condense(t, PIP_ID)).toEqual({ raw: 3, kept: 10, left: 0 })
   expect(t.store.memories(PIP_ID).filter((m) => isRawSpeech(m.text))).toEqual([])
+})
+
+test('once a call is charged to the balance, no more calls are made', async () => {
+  const t = plain()
+  let calls = 0
+  const model = { complete: async () => { calls++; return { text: twelve, usage: { allowance: 0.01, inputTokens: 1, outputTokens: 1, billingSource: 'balance' } } } }
+  rawLines(t, PIP_ID, 3)
+  rawLines(t, t.pell.id, 3)
+  expect(await condense({ ...t, model }, PIP_ID)).toEqual({ raw: 3, kept: 10, left: 0 })
+  const before = t.store.memories(t.pell.id)
+  expect(await condense({ ...t, model }, t.pell.id)).toEqual({ failed: expect.stringContaining('balance') })
+  expect(calls).toBe(1)
+  expect(t.store.memories(t.pell.id)).toEqual(before)
 })
 
 test('the stand-in model answers the condensing readably', async () => {
@@ -172,6 +188,54 @@ test('it will not run while the town is running', async () => {
   expect(t.store.getFlag('heartbeat')).toBe(String(t.now()))
   expect(stillRunning(t.store, t.now() + 60_000)).toBe(true)
   expect(stillRunning(t.store, t.now() + 11 * 60_000)).toBe(false)
+  // A heartbeat far ahead of the clock is stale, not a town running in the future.
+  expect(stillRunning(t.store, t.now() - 60_000)).toBe(true)
+  expect(stillRunning(t.store, t.now() - 11 * 60_000)).toBe(false)
+})
+
+/** A town file with Pip, Pell, two stage 3 refusal events and 160 raw lines for Pip. */
+function savedTown(): { dbPath: string; env: Record<string, string> } {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'seedlings-')), 'town.db')
+  const store = openStore(dbPath)
+  const t = plain()
+  addEvent(t.world, 'Old Wren tried saying something out loud and it did not work')
+  addEvent(t.world, 'Pip went to sleep')
+  addEvent(t.world, 'Pip tried saying something out loud and it did not work')
+  store.saveWorld(t.world)
+  for (let i = 1; i <= 160; i++) store.addMemory({ characterId: PIP_ID, text: `Pell Whistle said: "Line ${i}."`, kind: 'person', sinceMinutes: i })
+  store.close()
+  return { dbPath, env: { SEEDLINGS_DB: dbPath, SEEDLINGS_FAKE_MODEL: '1', SEEDLINGS_PASSWORD: 'x' } }
+}
+const listener = () => {
+  const said: string[] = []
+  return { said, say: (text: string) => { said.push(text) } }
+}
+
+test('the dry run counts the stage 3 refusal events, and --apply removes them', async () => {
+  const { dbPath, env } = savedTown()
+  const { said, say } = listener()
+  expect(await settle([], env, say, say)).toBe(0)
+  expect(said.join('\n')).toContain('Stage 3 refusal events in the saved world: 2')
+  const look = openStore(dbPath)
+  expect(look.loadWorld()!.events).toHaveLength(3)
+  look.close()
+  expect(await settle(['--apply'], env, say, say)).toBe(0)
+  const after = openStore(dbPath)
+  expect(after.loadWorld()!.events.map((e) => e.text)).toEqual(['Pip went to sleep'])
+  after.close()
+})
+
+test('raw lines beyond the newest 150 are left for running --apply again', async () => {
+  const { dbPath, env } = savedTown()
+  const { said, say } = listener()
+  expect(await settle(['--apply'], env, say, say)).toBe(0)
+  expect(said.find((text) => text.startsWith('Pip:'))).toMatch(/150 raw lines became \d+ memor(y|ies); 10 raw lines remain: run --apply again to finish them/)
+  said.length = 0
+  expect(await settle(['--apply'], env, say, say)).toBe(0)
+  expect(said.find((text) => text.startsWith('Pip:'))).toMatch(/10 raw lines became/)
+  const store = openStore(dbPath)
+  expect(store.memories(PIP_ID).filter((m) => isRawSpeech(m.text))).toEqual([])
+  store.close()
 })
 
 test('a town that stops clears its heartbeat', async () => {

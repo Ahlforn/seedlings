@@ -403,3 +403,15 @@ test('a memory of sleeping out that could not be written is written once the dat
   broken = false; await s.step(5000)
   expect(d.store.memories(mo.id).map((m) => m.text)).toEqual(['I slept in the open, in hard rain.']); expect(d.world.wokeOut).toEqual([])
 })
+
+// ---- Stage 4 ----
+test('the heartbeat is renewed before every model call, so a long step does not look stopped', async () => {
+  const seen: (string | null)[] = []
+  const d = deps([])
+  const slow = () => { seen.push(d.store.getFlag('heartbeat')); d.clock.t += 300_000; return wait }
+  const s = createScheduler({ ...d, model: scriptedClient([slow, slow]) })
+  addInhabitant(d.world, 'Mo', character(d.world, PIP_ID).at)
+  const start = d.clock.t
+  await s.step(1000)
+  expect(seen).toEqual([String(start), String(start + 300_000)])
+})

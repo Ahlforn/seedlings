@@ -125,8 +125,12 @@ export function createWorld(seed: number): World {
   return world
 }
 
-/** Fills in whatever a world saved by an older version lacks. Mutates and returns the same world. */
+/** How stage 3 told the whole town of a refused move. A refusal is no longer an event, and must not be read as one. */
+export const STAGE3_REFUSAL = /^.+ tried .+ and it did not work$/
+
+/** Fills in whatever a world saved by an older version lacks, and drops stage 3's refusal events. Mutates and returns the same world. */
 export function migrateWorld(world: World): World {
+  world.events = world.events.filter((event) => !STAGE3_REFUSAL.test(event.text))
   world.notes ??= []
   world.populationLimit ??= 0
   world.weatherHeldUntil ??= 0

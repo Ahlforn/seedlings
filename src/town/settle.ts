@@ -102,18 +102,23 @@ function readCondensed(text: string): { text: string; kind: MemoryKind }[] {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
- * Turns a character's raw speech into at most ten lasting memories with one call, on the character's own tier.
- * The new ones are added and the raw ones dropped together, and only when the answer could be read: otherwise
- * the memories are left as they are and it can be run again. An answer that keeps nothing counts as unreadable,
- * since it would lose every line.
+ * Turns a character's newest raw speech, up to 150 lines, into at most ten lasting memories with one call, on the
+ * character's own tier. The new ones are added and the lines shown dropped together, and only when the answer could
+ * be read: otherwise the memories are left as they are and it can be run again. An answer that keeps nothing counts
+ * as unreadable, since it would lose every line. Older lines are left for the next run. Once a call has been charged
+ * to the balance, nothing more is asked.
  */
-export async function condense(deps: SettleDeps, characterId: string): Promise<{ raw: number; kept: number } | { failed: string }> {
+export async function condense(deps: SettleDeps, characterId: string): Promise<{ raw: number; kept: number; left: number } | { failed: string }> {
   const { store, world, model, budget, config } = deps
   const c = character(world, characterId)
   const raw = store.memories(characterId).filter((memory) => isRawSpeech(memory.text))
-  if (raw.length === 0) return { raw: 0, kept: 0 }
+  if (raw.length === 0) return { raw: 0, kept: 0, left: 0 }
+  if (budget.status().reason === 'charged_to_balance') {
+    return { failed: 'Not asked: a call was charged to your balance, so no more calls are made. Turn Extra Usage off on the Go page and clear the halt as the README says, then run --apply again.' }
+  }
 
-  const prompt = condensePrompt(sheetFor(c), raw.slice(-RAW_SHOWN))
+  const shown = raw.slice(-RAW_SHOWN)
+  const prompt = condensePrompt(sheetFor(c), shown)
   let reply: ModelReply
   try {
     reply = await model.complete({ model: modelFor(c, config), system: prompt.system, user: prompt.user, sessionId: characterId, maxTokens: config.maxTokens, reasoningEffort: effortFor(c, config) })
@@ -127,13 +132,13 @@ export async function condense(deps: SettleDeps, characterId: string): Promise<{
 
   store.together(() => {
     for (const memory of memories) store.addMemory({ characterId, ...memory, sinceMinutes: world.minutes })
-    store.dropMemories(raw.map((memory) => memory.id))
+    store.dropMemories(shown.map((memory) => memory.id))
   })
-  return { raw: raw.length, kept: memories.length }
+  return { raw: shown.length, kept: memories.length, left: raw.length - shown.length }
 }
 
-/** True while the town has stepped in the last ten minutes, or says it has stepped later than now. */
+/** True while the town has stepped in the last ten minutes. A heartbeat more than ten minutes ahead of now is stale too. */
 export function stillRunning(store: Store, now: number): boolean {
   const beat = store.getFlag(HEARTBEAT_FLAG)
-  return beat !== null && now - Number(beat) < RUNNING_MS
+  return beat !== null && Math.abs(now - Number(beat)) < RUNNING_MS
 }

@@ -99,3 +99,15 @@ test('over time it is mostly dry, and the weather moves one step at a time', () 
   const part = hours.map((h) => h / 40_000)
   ;[0.6, 0.25, 0.1, 0.05].forEach((want, i) => expect(Math.abs(part[i] - want)).toBeLessThan(0.04))
 }, 60_000)
+
+// ---- Stage 4 ----
+test('stage 3 refusal events are dropped on load, and what really happened stays', () => {
+  const w = createWorld(1)
+  addEvent(w, 'Old Wren tried saying something out loud and it did not work')
+  addEvent(w, 'Mo looked for moths and found nothing', false, 'c2')
+  addEvent(w, 'Pip went to sleep')
+  addEvent(w, 'Pip tried starting a building and it did not work')
+  addEvent(w, 'Mo said: "I tried the stew and it did not work for me, but thanks."', true)
+  migrateWorld(w)
+  expect(w.events.map((e) => e.text)).toEqual(['Mo looked for moths and found nothing', 'Pip went to sleep', 'Mo said: "I tried the stew and it did not work for me, but thanks."'])
+})
