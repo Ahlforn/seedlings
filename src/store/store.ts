@@ -114,6 +114,7 @@ export type Store = {
   fadeBeliefs(characterId: string, since: number): void
   /** most evidence first */
   beliefs(characterId: string): Belief[]
+  dropBelief(characterId: string, key: string): void
   addMindItem(i: { characterId: string; kind: MindKind; text: string; sinceMinutes: number }): number
   /** most recently kept first */
   openMindItems(characterId: string): MindItem[]
@@ -156,6 +157,10 @@ export type Store = {
   linesOf(characterId: string, fromMinute: number): SpokenLine[]
   getFlag(key: string): string | null
   setFlag(key: string, value: string | null): void
+  /** runs the changes as one: all of them are written, or none */
+  together(changes: () => void): void
+  /** a whole copy of the database at that path, made while it stays open */
+  backup(path: string): Promise<void>
   close(): void
 }
 
@@ -326,6 +331,7 @@ export function openStore(path: string): Store {
     bumpBelief: (characterId, key, text, minutes) => { bumpBelief.run(characterId, key, text, minutes) },
     fadeBeliefs: (characterId, since) => { db.transaction(() => { clampBeliefs.run(characterId); fadeBeliefs.run(characterId, since); dropFaded.run(characterId) })() },
     beliefs: (characterId) => beliefs.all(characterId) as Belief[],
+    dropBelief: (characterId, key) => { db.prepare('delete from beliefs where characterId = ? and key = ?').run(characterId, key) },
     addMindItem: (i) => Number(addMindItem.run(i).lastInsertRowid),
     openMindItems: (characterId) => openMindItems.all(characterId) as MindItem[],
     closeMindItems: (ids) => each(ids, 'update mind_items set open = 0 where id = ?'),
@@ -365,6 +371,8 @@ export function openStore(path: string): Store {
       .map(({ id: _id, ...row }) => ({ ...row, hearers: JSON.parse(row.hearers) as string[] })),
     getFlag: (key) => (getFlag.get(key) as { value: string } | undefined)?.value ?? null,
     setFlag: (key, value) => { if (value === null) clearFlag.run(key); else setFlag.run(key, value) },
+    together: (changes) => { db.transaction(changes)() },
+    backup: async (path) => { await db.backup(path) },
     close: () => { db.close() },
   }
 }

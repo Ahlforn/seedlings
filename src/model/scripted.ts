@@ -162,6 +162,12 @@ export function wanderingClient(): ModelClient {
       if (req.system.includes('You keep a diary')) {
         return { text: JSON.stringify({ diary: 'Another stretch of the day. I got some things done and I am pleased with them.', memories: [], mind: [], done: [], still: [], replaced: [] }), usage }
       }
+      if (req.system.includes('Leave out any talk of a failing voice')) {
+        // Settling the saved town: one plain memory for each of the first few people heard.
+        const speakers = [...new Set([...req.user.matchAll(/^- (.+?) said( to me)?: "/gm)].map((heard) => heard[1]))].slice(0, 10)
+        const memories = speakers.map((name) => ({ text: `${name} has had a good deal to say to me.`, kind: 'person' }))
+        return { text: JSON.stringify({ memories: memories.length ? memories : [{ text: 'The town has been talkative.', kind: 'fact' }] }), usage }
+      }
       const { consider, move } = decide(req)
       return { text: JSON.stringify({ consider, do: [move], because: 'it felt right' }), usage }
     },

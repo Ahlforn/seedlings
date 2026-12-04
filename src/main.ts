@@ -9,7 +9,7 @@ import { openAiClient } from './model/client.ts'
 import { wanderingClient } from './model/scripted.ts'
 import { createServer } from './server/http.ts'
 import { openStore } from './store/store.ts'
-import { createScheduler } from './town/scheduler.ts'
+import { HEARTBEAT_FLAG, createScheduler } from './town/scheduler.ts'
 import { applyEvent } from './town/events.ts'
 import type { FacilityServices } from './facilities/contract.ts'
 import { fakeWikipedia } from './facilities/cafe/fake.ts'
@@ -67,6 +67,7 @@ export async function startTown(config: Config): Promise<{ port: number; stop():
     async stop() {
       await scheduler.stop()
       store.saveWorld(world)
+      store.setFlag(HEARTBEAT_FLAG, null)
       server.closeAllConnections()
       await new Promise<void>((resolve) => server.close(() => resolve()))
       store.close()

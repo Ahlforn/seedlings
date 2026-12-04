@@ -39,6 +39,8 @@ const HURRY_GAP_MS = 60_000
 const AHEAD_OF_PACE = 0.1
 const DAY_MS = 86_400_000
 const EVENING_HOUR = 18
+/** When the town last stepped, so that nothing works on the database while it runs; cleared when it stops. */
+export const HEARTBEAT_FLAG = 'heartbeat'
 
 // Pip keeps the flag name it had before there were inhabitants, so a restart keeps its pace.
 const nextThinkFlag = (id: string) => (id === PIP_ID ? 'next_think_at' : `next_think_at:${id}`)
@@ -211,6 +213,7 @@ export function createScheduler(deps: TownDeps): Scheduler {
 
   async function step(realElapsedMs: number): Promise<void> {
     try {
+      store.setFlag(HEARTBEAT_FLAG, String(deps.now()))
       world.populationLimit = budget.supportable()
       // A long gap means the process was stopped or suspended; the town does not live through it.
       // The time a call took is no such gap, so the cap makes room for it.

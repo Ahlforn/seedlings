@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "start": "node --env-file-if-exists=.env src/main.ts",
     "build:web": "vite build",
-    "smoke": "node --env-file-if-exists=.env scripts/smoke.ts"
+    "smoke": "node --env-file-if-exists=.env scripts/smoke.ts",
+    "settle": "node --env-file-if-exists=.env scripts/settle.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
