@@ -3,6 +3,11 @@
 export const plain = (name: string) => name.trim().toLowerCase().replace(/^(the|an|a)\s+/, '')
 export const same = (a: string, b: string) => plain(a) === plain(b)
 
+/** "Mo", "Mo and Fen", "Mo, Fen and Dot". */
+export function andList(names: string[]): string {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
 const wordsOf = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+/gu) ?? []
 
 /**

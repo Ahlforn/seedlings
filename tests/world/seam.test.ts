@@ -43,7 +43,7 @@ test('a building goes from site to finished', () => {
   const one = act(w, PIP_ID, { action: 'work_on', params: { target: 'First House' } })
   expect(one.moodDelta).toBeCloseTo(0.03); advance(w, one.minutes)
   const two = act(w, PIP_ID, { action: 'work_on', params: { target: 'First House' } })
-  expect(two.moodDelta).toBeCloseTo(0.3)
+  expect(two.moodDelta).toBeCloseTo(0.4)
   expect(w.buildings[0].workLeft).toBe(0)
   advance(w, two.minutes); character(w, PIP_ID).body.tiredness = 0.5
   const o = observe(w, PIP_ID)
@@ -237,7 +237,7 @@ test('an inhabitant is not offered building moves and learns Pip built the town'
   expect(manifest('inhabitant').description).toContain('Pip, a seedling, built everything else here')
   expect(manifest('inhabitant').moves.map((m) => m.name)).not.toContain('start_building')
   expect(observe(w, mo.id).home).toBe('You have no home.')
-  expect(observe(w, PIP_ID).home).toBe('')
+  expect(observe(w, PIP_ID).home).toBe('You have no home.')
 })
 test('everyone sees who else is around', () => {
   const w = createWorld(1); const pip = character(w, PIP_ID)

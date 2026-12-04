@@ -33,7 +33,7 @@ test('the town refuses anyone beyond what it can support', () => {
 })
 test('a full home is not offered', () => {
   expect(create(sheet).success).toBe(true); expect(create({ ...sheet, name: 'Fen' }).success).toBe(true)
-  expect(observe(w, PIP_ID).cannot).toContain('create_inhabitant: there is no finished home with room for someone new')
+  expect(observe(w, PIP_ID).cannot).toContain('create_inhabitant: no home has a free bed for someone new')
 })
 test('lists are trimmed and capped, and a missing kind gets a default', () => {
   const r = create({ ...sheet, kind: '', traits: 'a, b, , c, d, e', fears: 'x,y,z,w' })
@@ -68,7 +68,7 @@ test('pulling down a lived-in home leaves its inhabitants homeless but alive', (
   expect(observe(w, mo.id).home).toBe('You have no home.')
   mo.body.tiredness = 0.8
   expect(observe(w, mo.id).available.find((m) => m.name === 'sleep')!.params.target).toEqual(['the hollow tree', 'the open ground'])
-  expect(observe(w, PIP_ID).cannot).toContain('create_inhabitant: there is no finished home with room for someone new')
+  expect(observe(w, PIP_ID).cannot).toContain('create_inhabitant: no home has a free bed for someone new')
 })
 test('inhabitants cannot create inhabitants', () => {
   const mo = character(w, create(sheet).created!); mo.busyUntil = 0

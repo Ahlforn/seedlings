@@ -113,8 +113,6 @@ export function showState(state: StateView): void {
   byId('mind-heading').textContent = `On ${who.name}'s mind`
   byId('thought').textContent = who.thought ? `“${who.thought}”` : 'Nothing yet.'
   byId('mind').replaceChildren(...who.onMind.map((text) => el('li', text)))
-  byId('home-heading').hidden = who.tier === 'origin'
-  byId('home').hidden = who.tier === 'origin'
   byId('home').textContent = who.home || 'No home.'
   byId('hint').textContent = `Open an entry to see what ${who.name} saw and thought.`
 }

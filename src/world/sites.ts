@@ -40,6 +40,9 @@ const DIRECTIONS = [
   { word: 'west of', dx: -REACH, dy: 0 },
 ]
 
+/** "north of the pond (1 wide)", "the middle of the plot (up to 3 wide)". */
+export const siteWords = (site: Site) => `${site.name} (${site.maxFootprint === 1 ? '1 wide' : `up to ${site.maxFootprint} wide`})`
+
 /** At most six free spots, the same every time for the same world. */
 export function candidateSites(world: World): Site[] {
   const sites: Site[] = []

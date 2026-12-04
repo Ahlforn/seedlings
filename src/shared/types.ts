@@ -88,7 +88,7 @@ export type Character = {
   nightsOut: number
   /** the calendar day on which a night out was last counted, by waking; -1 when there is no run */
   outDay: number
-  /** the in-world day a morning was last minded; -1 at first */
+  /** the in-world day whose morning Pip last took in, whether or not it weighed; -1 at first, and for anyone else */
   mindedDay: number
   /** world minutes until which the character is occupied */
   busyUntil: number
@@ -98,8 +98,9 @@ export type Character = {
   /** moves still to do from the last decision, and that turn's id */
   queue: Act[]
   queueTurn: number
-  /** inhabitants only: where they live, how they look, and the sheet Pip wrote */
+  /** where they live */
   homeId: string | null
+  /** inhabitants only: how they look, and the sheet Pip wrote */
   look: Look | null
   sheet: Sheet | null
   /** the thread this character is in; see world/talk.ts */

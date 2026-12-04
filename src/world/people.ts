@@ -26,6 +26,11 @@ export function residents(world: World, b: Building): Character[] {
   return world.characters.filter((c) => c.homeId === b.id)
 }
 
+/** Inhabitants without a home. Pip is not counted. */
+export function homeless(world: World): Character[] {
+  return world.characters.filter((c) => c.tier === 'inhabitant' && c.homeId === null)
+}
+
 /** Finished, not closed, not broken. */
 export const inUse = (b: Building) => b.workLeft === 0 && !b.closed && b.repairLeft === 0
 

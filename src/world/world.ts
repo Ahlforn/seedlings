@@ -2,7 +2,8 @@
 
 import type { Character, Tile, Urgency, World } from '../shared/types.ts'
 import { inBed } from './beds.ts'
-import { START_MINUTES, clockOf } from './clock.ts'
+import { START_MINUTES, clockOf, inWorldDay } from './clock.ts'
+import { homeless } from './people.ts'
 
 export const PIP_ID = 'pip'
 
@@ -21,6 +22,8 @@ const WAKE_AT = 0.05
 const WAKE_MOOD = 0.1
 const WAKE_OUT_MOOD = -0.05
 const WAKE_OUT_WET_MOOD = -0.15
+/** A morning on which others have no home. */
+const MINDED_MOOD = -0.15
 const HARD_RAIN = 2
 const STORM = 3
 // Chance each hour that the weather worsens or clears, by current state. Left alone it settles to about 60% dry, 25% drizzle, 10% rain, 5% storm.
@@ -159,11 +162,23 @@ function restPerHour(world: World, c: Character): number {
   return world.rain >= HARD_RAIN ? REST_OPEN_WET : REST_OPEN
 }
 
+/**
+ * Takes in the morning, once in an in-world day, and says whether it weighs. The day counts as taken in either way:
+ * someone who loses a home later in it is minded the next morning.
+ */
+function mindsMorning(world: World, c: Character): boolean {
+  const day = inWorldDay(world.minutes)
+  if (c.tier !== 'origin' || c.mindedDay === day) return false
+  c.mindedDay = day
+  return homeless(world).length > 0
+}
+
 /** Ends a sleep. A bed lifts and ends a run of nights out; the open weighs, and a night out is counted once a day. */
 function wake(world: World, c: Character): void {
   const out = !inBed(world, c)
   const change = !out ? WAKE_MOOD : c.wetSleep ? WAKE_OUT_WET_MOOD : WAKE_OUT_MOOD
-  c.body.mood = clamp(c.body.mood + change, -1, 1)
+  // A bad morning takes the place of what waking brings; it is not added to a bad night.
+  c.body.mood = clamp(c.body.mood + (mindsMorning(world, c) ? Math.min(change, MINDED_MOOD) : change), -1, 1)
   if (!out) {
     c.nightsOut = 0
     c.outDay = -1
@@ -211,9 +226,14 @@ export function advance(world: World, minutes: number): void {
   while (left > 1e-9) {
     const dt = Math.min(1, left)
     const hourBefore = Math.floor(world.minutes / 60)
+    const dayBefore = inWorldDay(world.minutes)
     world.minutes += dt
     left -= dt
     for (const c of world.characters) drift(world, c, dt / 60)
+    if (inWorldDay(world.minutes) !== dayBefore) {
+      // Six o'clock. Whoever sleeps through it meets the morning on waking.
+      for (const c of world.characters) if (!c.asleep && mindsMorning(world, c)) c.body.mood = clamp(c.body.mood + MINDED_MOOD, -1, 1)
+    }
     // The owner's weather holds for a while before it drifts again.
     if (Math.floor(world.minutes / 60) > hourBefore && world.minutes > world.weatherHeldUntil) {
       // One draw decides worse, better or the same, so the weather only ever moves one step.

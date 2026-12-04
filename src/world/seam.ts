@@ -9,11 +9,12 @@ import type { Act, Building, Character, MemoryKind, Purpose, Tile, Urgency, Worl
 import { clockOf } from './clock.ts'
 import { FACILITIES, facilityOf } from '../facilities/index.ts'
 import type { Facility, FacilityMove, FacilityServices } from '../facilities/contract.ts'
-import { resolveName, same } from '../shared/names.ts'
+import { andList, resolveName, same } from '../shared/names.ts'
 import { OPEN, OPEN_GROUND, bedAt, bedsFor } from './beds.ts'
-import { NOTES_MAX, RESERVED_NAMES, distance, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
-import { candidateSites } from './sites.ts'
+import { NOTES_MAX, RESERVED_NAMES, distance, homeless, homesWithRoom, inUse, others, residents, withinHearing } from './people.ts'
+import { candidateSites, siteWords } from './sites.ts'
 import { addTalk, talkWords, thread } from './talk.ts'
+import { townLines } from './town.ts'
 import { addEvent, character, clamp, random, urgency } from './world.ts'
 
 export type { Act } from '../shared/types.ts'
@@ -51,12 +52,14 @@ export type Observation = {
   body: string
   /** the newest 8 that were neither speech nor the character's own doing (by its id), oldest first */
   recentEvents: string[]
-  /** moves on offer, with the choices that are true right now */
-  available: { name: string; params: Record<string, string[]> }[]
+  /** moves on offer, with the choices that are true right now; say: more about a setting, added to its hint */
+  available: { name: string; params: Record<string, string[]>; say?: Record<string, string> }[]
   /** moves not on offer, each as "name: reason" */
   cannot: string[]
-  /** inhabitants: where they live, or that they have none; empty for the origin */
+  /** where they live, or that they have no home */
   home: string
+  /** how the town stands; empty for inhabitants */
+  town: string[]
   /** every other character, nearest first */
   people: string[]
   /** the conversation thread, oldest first; lines not yet seen on a turn end in (new) */
@@ -102,7 +105,7 @@ const MAX_TRAITS = 4
 const MAX_OTHERS = 3
 
 type Thing = { name: string; at: Tile; describe: string; look: string }
-type Offer = { ok: true; params: Record<string, string[]> } | { ok: false; reason: string }
+type Offer = { ok: true; params: Record<string, string[]>; say?: Record<string, string> } | { ok: false; reason: string }
 type Done = {
   message: string; moodDelta: number; minutes: number; label: string; event: string
   heardBy?: string[]; addressed?: string | null; leaves?: Left[]; created?: string | null; spoken?: Spoken | null
@@ -126,11 +129,6 @@ const FEATURE_LOOKS: Record<string, string> = {
   hollow_tree: 'An old tree with a hollow at its foot, dry inside and just big enough to curl up in.',
   pond: 'Still water with the sky in it. Something small moves under the surface.',
   tree: 'A tree. It was here before you were.',
-}
-
-/** "Mo", "Mo and Fen", "Mo, Fen and Dot". */
-function andList(names: string[]): string {
-  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
 /** Everything a character can name as a target. Trees share a name; the nearest one stands for all. */
@@ -251,6 +249,8 @@ const sleepPlaces = (world: World): { name: string; at: Tile; id: string }[] => 
   ...world.buildings.filter((b) => b.purpose === 'home' && finished(b)),
 ].filter(toldApart)
 const sleepChoices = (world: World, c: Character) => [...bedsFor(world, c).filter(toldApart).map((b) => b.name), OPEN_GROUND]
+/** Homes with room that are not already theirs. */
+const claimable = (world: World, c: Character) => homesWithRoom(world).filter((b) => b.id !== c.homeId)
 const shutWords = (b: Building) => `${b.name} is ${b.closed ? 'closed' : 'broken'}.`
 /** What is said of a choice that names nothing on offer, or more than one thing. */
 function misnamed(world: World, key: string, given: string | undefined, choices: string[], matches: string[] = []): string {
@@ -381,7 +381,11 @@ const MOVES: MoveDef[] = [
       }
       const sites = candidateSites(world)
       if (sites.length === 0) return { ok: false, reason: 'there is no room left to build' }
-      return { ok: true, params: { site: sites.map((s) => s.name), purpose: [...PURPOSES, ...FACILITIES.map((f) => f.kind)] } }
+      return {
+        ok: true,
+        params: { site: sites.map((s) => s.name), purpose: [...PURPOSES, ...FACILITIES.map((f) => f.kind)] },
+        say: { site: `what fits: ${sites.map(siteWords).join(', ')}` },
+      }
     },
     perform(world, c, params) {
       const site = find(candidateSites(world), params.site)!
@@ -390,8 +394,11 @@ const MOVES: MoveDef[] = [
       if (!purpose) return { ok: false, reason: `"${cleanText(params.purpose, 30)}" is not a purpose. Choose one of: ${PURPOSES.join(', ')}.` }
       const checked = validateRecipe(params)
       if (!checked.ok) return { ok: false, reason: checked.reason }
-      if (checked.recipe.footprint > site.maxFootprint) {
-        return { ok: false, reason: `There is only room for a footprint of ${site.maxFootprint} at ${site.name}.` }
+      const wide = checked.recipe.footprint
+      if (wide > site.maxFootprint) {
+        const roomy = candidateSites(world).filter((s) => s.maxFootprint >= wide).map((s) => s.name)
+        const instead = roomy.length ? `These have room for ${wide}: ${roomy.join(', ')}.` : `Nowhere has room for ${wide}.`
+        return { ok: false, reason: `There is only room for a footprint of ${site.maxFootprint} at ${site.name}. ${instead}` }
       }
       const name = uniqueBuildingName(world, cleanText(params.name ?? '', NAME_MAX), purpose)
       const minutes = walk(c, site.at) + 30
@@ -429,7 +436,7 @@ const MOVES: MoveDef[] = [
       building.workLeft -= 1
       const label = `working on ${building.name}`
       if (finished(building)) {
-        return { ok: true, done: { message: `You finish ${building.name}. It stands.`, moodDelta: 0.3, minutes, label, event: `${c.name} finished building ${building.name}` } }
+        return { ok: true, done: { message: `You finish ${building.name}. It stands.`, moodDelta: building.purpose === 'home' ? 0.4 : 0.3, minutes, label, event: `${c.name} finished building ${building.name}` } }
       }
       return { ok: true, done: { message: `You work on ${building.name}. ${building.workLeft} more to go.`, moodDelta: 0.03, minutes, label, event: `${c.name} worked on ${building.name}` } }
     },
@@ -475,9 +482,9 @@ const MOVES: MoveDef[] = [
     perform(world, c, params) {
       const building = find(world.buildings, params.target)!
       const minutes = walk(c, building.at) + 45
-      const homeless = residents(world, building)
+      const turnedOut = residents(world, building)
       world.buildings = world.buildings.filter((b) => b !== building)
-      for (const resident of homeless) {
+      for (const resident of turnedOut) {
         resident.homeId = null
         addEvent(world, `${resident.name} no longer has a home`)
       }
@@ -504,7 +511,7 @@ const MOVES: MoveDef[] = [
       const count = world.characters.filter((other) => other.tier === 'inhabitant').length
       if (count >= world.populationLimit) return { ok: false, reason: 'the town cannot support anyone more yet' }
       const homes = homesWithRoom(world)
-      if (homes.length === 0) return { ok: false, reason: 'there is no finished home with room for someone new' }
+      if (homes.length === 0) return { ok: false, reason: 'no home has a free bed for someone new' }
       return { ok: true, params: { home: homes.map((b) => b.name), colour: COLOURS, mark: MARKS } }
     },
     perform(world, c, params) {
@@ -537,11 +544,13 @@ const MOVES: MoveDef[] = [
       },
     },
     offer(world, c) {
-      const homeless = withinHearing(world, c).filter((other) => other.tier === 'inhabitant' && other.homeId === null)
-      if (homeless.length === 0) return { ok: false, reason: 'nobody near needs a home' }
+      const needy = homeless(world)
       const homes = homesWithRoom(world)
-      if (homes.length === 0) return { ok: false, reason: 'there is no finished home with room' }
-      return { ok: true, params: { who: homeless.map((other) => other.name), home: homes.map((b) => b.name) } }
+      // Said first, wherever they are: walking over to them would change nothing.
+      if (needy.length > 0 && homes.length === 0) return { ok: false, reason: 'no home has a free bed' }
+      const near = withinHearing(world, c).filter((other) => needy.includes(other))
+      if (near.length === 0) return { ok: false, reason: 'nobody near needs a home' }
+      return { ok: true, params: { who: near.map((other) => other.name), home: homes.map((b) => b.name) } }
     },
     perform(world, c, params) {
       const who = find(withinHearing(world, c), params.who)!
@@ -550,12 +559,35 @@ const MOVES: MoveDef[] = [
       return {
         ok: true,
         done: {
-          message: `${who.name} will live at ${home.name}.`, moodDelta: 0.1, minutes: 10, label: `offering ${who.name} a home`,
+          message: `${who.name} will live at ${home.name}.`, moodDelta: 0.2, minutes: 10, label: `offering ${who.name} a home`,
           event: `${c.name} offered ${who.name} a home at ${home.name}`,
           leaves: [
             { characterId: c.id, text: `I gave ${who.name} a home at ${home.name}.`, kind: 'person' },
             { characterId: who.id, text: `${c.name} gave me a home at ${home.name}.`, kind: 'person' },
           ],
+        },
+      }
+    },
+  },
+  {
+    spec: {
+      name: 'claim_home', label: 'taking a home', tier: 'origin',
+      description: 'Make a home with room your own, from wherever you are. If you have one already, you give it up.',
+      params: { home: { hint: 'a home with room, from the list' } },
+    },
+    offer(world, c) {
+      const homes = claimable(world, c)
+      if (homes.length === 0) return { ok: false, reason: c.homeId === null ? 'no home has a free bed' : 'no other home has a free bed' }
+      return { ok: true, params: { home: homes.map((b) => b.name) } }
+    },
+    perform(world, c, params) {
+      const home = find(claimable(world, c), params.home)!
+      c.homeId = home.id
+      return {
+        ok: true,
+        done: {
+          message: `You will live at ${home.name}.`, moodDelta: 0, minutes: 10, label: 'taking a home', event: `${c.name} will live at ${home.name}`,
+          leaves: [{ characterId: c.id, text: `I live at ${home.name} now.`, kind: 'moment' }],
         },
       }
     },
@@ -652,7 +684,7 @@ export function manifest(tier: Character['tier']): Manifest {
       : 'A small town on a wide green plot: a berry bush, a hollow tree, a pond and a few trees. Pip, a seedling, built everything else here, and brought you here.',
     glossary: [
       origin ? 'a building site is a building you have started and not finished' : 'a building site is a building Pip has started and not finished',
-      'a home is somewhere to sleep, and a food place is somewhere to eat',
+      'a home is somewhere to sleep, with one bed for each floor, and a food place is somewhere to eat',
       'the hollow tree is where you can sleep until there is a home',
       ...FACILITIES.map((f) => `${f.name} (build it with purpose "${f.kind}"): ${f.about}`),
     ],
@@ -710,7 +742,7 @@ export function observe(world: World, characterId: string): Observation {
   for (const move of MOVES) {
     if (!tierAllows(c, move)) continue
     const offer = move.offer(world, c)
-    if (offer.ok) available.push({ name: move.spec.name, params: offer.params })
+    if (offer.ok) available.push({ name: move.spec.name, params: offer.params, ...(offer.say && { say: offer.say }) })
     else cannot.push(`${move.spec.name}: ${offer.reason}`)
   }
   const facilities = facilitiesHere(world, c)
@@ -720,7 +752,7 @@ export function observe(world: World, characterId: string): Observation {
   }
 
   const homeOf = c.homeId === null ? undefined : world.buildings.find((b) => b.id === c.homeId)
-  const home = c.tier === 'origin' ? '' : homeOf ? `Your home is ${homeOf.name}.` : 'You have no home.'
+  const home = homeOf ? `Your home is ${homeOf.name}.` : 'You have no home.'
   // A sleeper cannot speak, so it has nobody near enough to hear it.
   const hearing = c.asleep ? [] : withinHearing(world, c)
   const people = others(world, c)
@@ -757,6 +789,7 @@ export function observe(world: World, characterId: string): Observation {
     available,
     cannot,
     home,
+    town: c.tier === 'origin' ? townLines(world) : [],
     people,
     conversation,
     notes,

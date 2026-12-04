@@ -2,6 +2,7 @@
 
 import type { Belief, Memory, MindItem } from '../store/store.ts'
 import type { Manifest, Observation } from '../world/seam.ts'
+import { SITS_BADLY } from '../world/town.ts'
 import type { Sheet } from './sheet.ts'
 
 const BELIEFS_SHOWN = 5
@@ -23,7 +24,7 @@ export function systemPrompt(m: Manifest, o: Observation, sheet: Sheet): string 
     if (!spec) return `- ${offer.name}`
     const settings = Object.entries(spec.params).map(([name, param]) => {
       const choices = offer.params[name] ?? param.values
-      const parts = [choices ? `one of ${choices.join(' | ')}` : '', param.hint ?? ''].filter(Boolean)
+      const parts = [choices ? `one of ${choices.join(' | ')}` : '', param.hint ?? '', offer.say?.[name] ?? ''].filter(Boolean)
       return `    ${name}: ${parts.join('. ')}`
     })
     return [`- ${spec.name}: ${spec.description}`, ...settings].join('\n')
@@ -58,11 +59,15 @@ function moodWords(mood: number): string {
 
 const list = (lines: string[]) => lines.map((line) => `- ${line}`).join('\n')
 
+/** The town's facts are listed; what Pip feels about them is not one of them. */
+const townText = (lines: string[]) => lines.map((line) => line.startsWith(SITS_BADLY) ? line : `- ${line}`).join('\n')
+
 /** The user message: what is in front of the character, and what comes to mind. Empty sections are left out. */
 export function whatISee(o: Observation, recalled: Memory[], beliefs: Belief[], loudest: MindItem[], did: string[]): string {
   const sections = [`THE TIME: ${o.clock}. ${o.environment}`, `THE PLACE: ${o.room}`]
   if (o.here.length) sections.push(`HERE:\n${list(o.here)}`)
   if (o.home) sections.push(`YOUR HOME: ${o.home}`)
+  if (o.town.length) sections.push(`THE TOWN:\n${townText(o.town)}`)
   if (o.people.length) sections.push(`WHO IS AROUND:\n${list(o.people)}`)
   if (did.length) sections.push(`WHAT YOU JUST DID:
 ${list(did)}`)
